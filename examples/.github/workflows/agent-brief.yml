@@ -1,0 +1,46 @@
+name: agent-brief
+on:
+  workflow_dispatch:
+    inputs:
+      issue: {type: string, required: true}
+      note: {type: string, required: false}
+concurrency: {group: "aib-brief-${{ inputs.issue }}", cancel-in-progress: false, queue: max}
+jobs:
+  work:
+    if: vars.PRWRIGHT_ENABLED == 'true' && github.run_attempt == 1 && (github.actor == github.repository_owner || github.actor == 'github-actions[bot]')
+    runs-on: planner-ai
+    timeout-minutes: 20
+    permissions: {contents: read, issues: read, pull-requests: read}
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: master, persist-credentials: false}
+      - run: python -m pip install ./tools/prwright
+      - run: prwright --config .github/prwright.yml brief run --issue "$IN_ISSUE" --out "$RUNNER_TEMP/aib-out"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+          IN_ISSUE: ${{ inputs.issue }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: agent-result, path: "${{ runner.temp }}/aib-out", overwrite: true}
+  apply:
+    needs: work
+    if: always() && needs.work.result != 'cancelled' && needs.work.result != 'skipped' && vars.PRWRIGHT_ENABLED == 'true'
+    runs-on: planner-ai
+    timeout-minutes: 10
+    permissions: {contents: read, actions: write}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with: {client-id: "${{ vars.AIB_APP_CLIENT_ID }}", private-key: "${{ secrets.AIB_APP_PRIVATE_KEY }}"}
+      - uses: actions/checkout@v5
+        with: {ref: master, persist-credentials: false}
+      - run: python -m pip install ./tools/prwright
+      - uses: actions/download-artifact@v4
+        with: {name: agent-result, path: "${{ runner.temp }}/aib-in"}
+        continue-on-error: true
+      - run: prwright --config .github/prwright.yml brief apply --in "$RUNNER_TEMP/aib-in"
+        env:
+          AIB_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          AIB_DISPATCH_TOKEN: ${{ github.token }}
+          PRWRIGHT_ENABLED: ${{ vars.PRWRIGHT_ENABLED }}

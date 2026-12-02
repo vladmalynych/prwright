@@ -1,0 +1,234 @@
+"""Small helpers shared by the brief, implement and validate steps.
+
+* `AgentCaller` builds `AgentRequest`s from `agents.<role>` and records rounds.
+* `snapshot_controls` takes the trusted-controls snapshot before the first agent call.
+* `BriefLookup` finds the current brief of an issue with the single rule of README 5.3.
+* `ProposalBuilder` adds the proposals every apply needs: status patches, halts,
+  label projections and advance dispatches (README 3.6, 6.2-6.6).
+"""
+
+from __future__ import annotations
+
+import re
+import tempfile
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from prwright.config import AgentConfig, parse_duration
+from prwright.context import RunContext
+from prwright.engines.base import AgentEngine, AgentRequest, AgentResult
+from prwright.engines.opencode_cli import TrustedControls
+from prwright.markers import BRIEF_MARKER, LEGACY_BRIEF_MARKER
+from prwright.models import Comment
+from prwright.proposals import (
+    Dispatch,
+    PostReportComment,
+    ProjectLabels,
+    ProposalSet,
+    UpsertStatusComment,
+)
+from prwright.state import BotState, HaltReason, Role, utcnow
+from prwright.steps.artifacts import RoundPhase, RoundRecord
+
+ADVANCE_WORKFLOW = "agent-advance.yml"
+#: Legacy brief author accepted until migration step 8 (README 5.3).
+LEGACY_BRIEF_AUTHOR = "github-actions[bot]"
+
+_AC_ITEM = re.compile(r"^- \[[ xX]\] (AC-[0-9]+): (.+)$")
+
+
+def snapshot_controls(engine: AgentEngine, repo: Path) -> None:
+    """Snapshot the trusted controls of `repo` (README 3.7, 6.4 setup).
+
+    Must run on the default-branch checkout, before any PR head is checked out and
+    before the first agent call. Engines without trusted controls (the `FakeEngine`)
+    need nothing.
+    """
+    controls = getattr(engine, "controls", None)
+    if isinstance(controls, TrustedControls):
+        controls.snapshot(repo, Path(tempfile.mkdtemp(prefix="prwright-controls-")))
+
+
+@dataclass(frozen=True)
+class AgentCall:
+    """An agent result plus the round record that describes it in `run.json`."""
+
+    result: AgentResult
+    record: RoundRecord
+
+
+class AgentCaller:
+    """Runs one configured agent and times it (README 3.5, 5.11 `rounds`)."""
+
+    def __init__(self, engine: AgentEngine, agent: AgentConfig, workdir: Path) -> None:
+        self._engine = engine
+        self._agent = agent
+        self._workdir = workdir
+
+    def call(
+        self,
+        *,
+        n: int,
+        phase: RoundPhase,
+        prompt: str,
+        title: str,
+        attachments: Sequence[Path] = (),
+        session: str | None = None,
+    ) -> AgentCall:
+        request = AgentRequest(
+            agent_id=self._agent.agent,
+            prompt=prompt,
+            workdir=self._workdir,
+            timeout=parse_duration(self._agent.timeout),
+            title=title,
+            attachments=tuple(attachments),
+            model=self._agent.model,
+            session=session,
+        )
+        started = time.monotonic()
+        result = self._engine.run(request)
+        record = RoundRecord(
+            n=n,
+            phase=phase,
+            duration_s=round(time.monotonic() - started, 1),
+            agent=self._agent.agent,
+            model=self._agent.model,
+            status=result.status,
+            exit_code=result.exit_code,
+            steps=result.steps,
+            tokens_out=result.tokens_out,
+            tokens_out_max=result.tokens_out_max,
+            peak_context=result.peak_context,
+            subagent_calls=result.subagent_calls,
+        )
+        return AgentCall(result=result, record=record)
+
+
+def repair_prompt(reason: str) -> str:
+    """The one re-prompt a contract violation gets, in the same session (README 5.3-5.8)."""
+    return (
+        f"Your previous output broke the output contract: {reason}. "
+        "Reply again with the complete corrected output only, with no commentary."
+    )
+
+
+def acceptance_items(brief_text: str) -> list[str]:
+    """The `AC-n: text` items of a brief's acceptance criteria, in order."""
+    items = []
+    for line in brief_text.splitlines():
+        match = _AC_ITEM.match(line.strip())
+        if match:
+            items.append(f"{match.group(1)}: {match.group(2).strip()}")
+    return items
+
+
+class BriefLookup:
+    """README 5.3: `state.brief.comment_id` first, then the newest trusted marked comment."""
+
+    def __init__(self, ctx: RunContext) -> None:
+        self._ctx = ctx
+        self._bot = ctx.config.identity.bot_login
+
+    def find(self, issue: int, state: BotState | None = None) -> str | None:
+        comments = self._ctx.github.list_comments(issue)
+        if state is not None and state.brief is not None and state.brief.comment_id is not None:
+            for comment in comments:
+                if comment.id == state.brief.comment_id and self._is_brief(comment):
+                    return comment.body
+        candidates = [c for c in comments if self._is_brief(c)]
+        newest = max(candidates, key=lambda c: c.id, default=None)
+        return newest.body if newest is not None else None
+
+    def _is_brief(self, comment: Comment) -> bool:
+        lines = comment.body.split("\n", 2)
+        marker = lines[1].strip() if len(lines) > 1 else ""
+        if comment.author == self._bot:
+            return marker in (BRIEF_MARKER, LEGACY_BRIEF_MARKER)
+        return comment.author == LEGACY_BRIEF_AUTHOR and marker == LEGACY_BRIEF_MARKER
+
+
+def load_state(ctx: RunContext, issue: int, role: Role = Role.SINGLE) -> BotState:
+    """The issue's state, or a fresh one when it has no status comment yet."""
+    loaded = ctx.store.load(issue, default=BotState(issue=issue, role=role))
+    assert loaded is not None  # a default was given
+    return loaded.state
+
+
+def halt_patch(reason: HaltReason, detail: str) -> dict[str, Any]:
+    """The state patch that halts an issue (README 4.3 `halted`)."""
+    return {
+        "halted": {
+            "reason": reason.value,
+            "detail": detail,
+            "at": utcnow().isoformat(),
+            "auto_clear": reason.clears_automatically,
+        },
+        "phase": "halted",
+    }
+
+
+class ProposalBuilder:
+    """Adds proposals to a `ProposalSet` and returns their ids for `depends_on`."""
+
+    def __init__(self, step: str, run_id: int, target: dict[str, int]) -> None:
+        self.set = ProposalSet(step=step, run_id=run_id, target=target)
+
+    def status(
+        self,
+        issue: int,
+        patch: dict[str, Any],
+        *,
+        line: str = "",
+        depends_on: Sequence[str] = (),
+    ) -> str:
+        return self.set.add(
+            UpsertStatusComment(
+                id=self.set.next_id(),
+                issue=issue,
+                state_patch=patch,
+                status_line=line,
+                depends_on=tuple(depends_on),
+            )
+        )
+
+    def labels(self, issue: int, *, depends_on: Sequence[str] = ()) -> str:
+        return self.set.add(
+            ProjectLabels(id=self.set.next_id(), issue=issue, depends_on=tuple(depends_on))
+        )
+
+    def status_and_labels(
+        self,
+        issue: int,
+        patch: dict[str, Any],
+        *,
+        line: str = "",
+        depends_on: Sequence[str] = (),
+    ) -> str:
+        """A status patch followed by the label projection it implies. Returns the status id."""
+        status_id = self.status(issue, patch, line=line, depends_on=depends_on)
+        self.labels(issue, depends_on=(status_id,))
+        return status_id
+
+    def report(self, issue: int, body: str, *, depends_on: Sequence[str] = ()) -> str:
+        """A `report v1` or `validation v1` comment on an issue or PR."""
+        return self.set.add(
+            PostReportComment(
+                id=self.set.next_id(), issue=issue, body=body, depends_on=tuple(depends_on)
+            )
+        )
+
+    def halt(self, issue: int, reason: HaltReason, detail: str, *, line: str = "") -> str:
+        return self.status_and_labels(issue, halt_patch(reason, detail), line=line)
+
+    def advance(self, target: int, *, depends_on: Sequence[str] = ()) -> str:
+        return self.set.add(
+            Dispatch(
+                id=self.set.next_id(),
+                workflow=ADVANCE_WORKFLOW,
+                inputs={"target": str(target)},
+                depends_on=tuple(depends_on),
+            )
+        )

@@ -1,0 +1,12 @@
+Warning: opencode is starting in standalone mode
+
+not json {"type":"text"
+[1, 2, 3]
+"just a string"
+{"type":"retry","timestamp":1764700000000,"sessionID":"ses_root05","attempt":1}
+{"type":"some_future_event","timestamp":1764700000100,"sessionID":"ses_root05","part":{"foo":"bar"}}
+{"type":"step_start","timestamp":1764700000200,"sessionID":"ses_root05","part":{"id":"prt_401","sessionID":"ses_root05","messageID":"msg_401","type":"step-start"}}
+{"type":"background_wait","timestamp":1764700000300,"sessionID":"ses_root05"}
+{"type":"tool_use","timestamp":1764700000400,"sessionID":"ses_root05","part":{"tool":"glob","state":"not-an-object"}}
+{"type":"text","timestamp":1764700000500,"sessionID":"ses_root05","part":{"id":"prt_402","sessionID":"ses_root05","messageID":"msg_401","type":"text","text":"Done."}}
+{"type":"step_finish","timestamp":1764700000600,"sessionID":"ses_root05","part":{"id":"prt_403","sessionID":"ses_root05","messageID":"msg_401","type":"step-finish","reason":"stop","tokens":{"input":"oops","output":12,"cache":null},"cost":0}}

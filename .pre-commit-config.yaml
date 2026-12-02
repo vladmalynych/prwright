@@ -1,0 +1,62 @@
+# Run once:   .venv/bin/pre-commit install
+# Run all:    .venv/bin/pre-commit run --all-files
+# mypy and pytest run from the project venv (.venv), so they see the same
+# dependency versions as development: create it with
+#   python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+default_install_hook_types: [pre-commit]
+fail_fast: false
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^tests/fixtures/
+      - id: end-of-file-fixer
+        exclude: ^tests/fixtures/
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: detect-private-key
+      - id: debug-statements
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      # Python files only: ruff can also format code blocks inside Markdown,
+      # and README.md is a hand-written spec that must stay byte-exact.
+      - id: ruff-check
+        args: [--fix]
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+        # The shipped workflows live under examples/, not .github/workflows/.
+        files: ^(\.github|examples/\.github)/workflows/.*\.ya?ml$
+        args: [-shellcheck=, -config-file=.github/actionlint.yaml]
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (strict)
+        entry: .venv/bin/python -m mypy
+        language: system
+        types: [python]
+        files: ^src/
+        pass_filenames: false
+
+      - id: pytest
+        name: pytest
+        entry: .venv/bin/python -m pytest -q
+        language: system
+        types_or: [python, yaml, toml]
+        pass_filenames: false
