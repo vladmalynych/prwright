@@ -1,0 +1,11 @@
+# actionlint settings for prwright's workflows.
+self-hosted-runner:
+  labels: [planner-ai]  # the ARC scale set (README 7.4)
+paths:
+  examples/.github/workflows/*.{yml,yaml}:
+    ignore:
+      # `queue: max` (README 7.5) and create-github-app-token's `client-id` input
+      # (README 7.2) are newer than actionlint's built-in schema.
+      - 'unexpected key "queue" for "concurrency" section'
+      - 'missing input "app-id"'
+      - 'input "client-id" is not defined'

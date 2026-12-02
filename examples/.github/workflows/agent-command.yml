@@ -1,0 +1,29 @@
+name: agent-command
+on:
+  issue_comment:
+    types: [created]
+concurrency: {group: "aib-cmd-${{ github.event.issue.number }}", queue: max}
+jobs:
+  command:
+    if: >-
+      vars.PRWRIGHT_ENABLED == 'true'
+      && github.event.comment.user.login == github.repository_owner
+      && github.event.comment.author_association == 'OWNER'
+      && github.event.sender.type != 'Bot'
+      && (startsWith(github.event.comment.body, '/ai-') || startsWith(github.event.comment.body, '/fix')
+          || contains(github.event.issue.labels.*.name, 'plan:needs-info'))
+    runs-on: planner-ai
+    timeout-minutes: 5
+    permissions: {contents: read, actions: write}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with: {client-id: "${{ vars.AIB_APP_CLIENT_ID }}", private-key: "${{ secrets.AIB_APP_PRIVATE_KEY }}"}
+      - uses: actions/checkout@v5
+        with: {ref: master, persist-credentials: false}
+      - run: python -m pip install ./tools/prwright
+      - run: prwright --config .github/prwright.yml command --event "$GITHUB_EVENT_PATH"
+        env:
+          AIB_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          AIB_DISPATCH_TOKEN: ${{ github.token }}
+          PRWRIGHT_ENABLED: ${{ vars.PRWRIGHT_ENABLED }}

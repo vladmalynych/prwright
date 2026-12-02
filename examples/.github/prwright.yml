@@ -1,0 +1,22 @@
+# Minimal prwright configuration. Every section not listed here uses the
+# defaults from README 5.13; run `prwright schema` to see them all.
+schema_version: 1
+
+repository:
+  default_branch: master
+  owner: vladmalynych
+
+identity:
+  app_slug: planner-prwright
+
+setup:
+  - {run: [python, -m, pip, install, -e, ".[dev]"], timeout: 10m}
+
+checks:
+  commands:
+    - {name: pre-commit, run: [pre-commit, run, --all-files], timeout: 15m, rerun_if_tree_changed: true}
+    - {name: pytest, run: [python, -m, pytest], timeout: 15m}
+  pass_env: [PLAYWRIGHT_BROWSERS_PATH]
+
+loop:
+  max_fixes: 10

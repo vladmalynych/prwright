@@ -1,0 +1,81 @@
+"""`event`: issues opened, reopened and closed (README 6.1)."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from prwright.context import RunContext
+from prwright.markers import Label
+from prwright.proposals import Dispatch, Noop, ProjectLabels, ProposalSet, UpsertStatusComment
+from prwright.state import Role
+
+log = logging.getLogger("prwright.steps.event")
+
+
+class EventStep:
+    """Starts planning for owner issues and wakes advance when a slice closes."""
+
+    def __init__(self, ctx: RunContext) -> None:
+        self._ctx = ctx
+        self._github = ctx.github
+
+    def handle(self, event: dict[str, Any]) -> ProposalSet:
+        issue = event.get("issue") or {}
+        number = int(issue.get("number", 0))
+        out = ProposalSet(step="event", run_id=self._ctx.run_id, target={"issue": number})
+        action = event.get("action")
+        reason: str | None
+        if (event.get("sender") or {}).get("type") == "Bot":
+            reason = "sender is a Bot (R-ID-2)"
+        elif action in ("opened", "reopened"):
+            reason = self._opened(out, number, (issue.get("user") or {}).get("login"))
+        elif action == "closed":
+            reason = self._closed(out, number)
+        else:
+            reason = f"action {action!r} is not handled"
+        if reason is not None:
+            log.info("ignoring issues event on #%d: %s", number, reason)
+            out.add(Noop(id=out.next_id(), reason=reason))
+        return out
+
+    def _opened(self, out: ProposalSet, number: int, author: str | None) -> str | None:
+        """Write the initial state and dispatch the brief (owner issues only)."""
+        if author != self._ctx.config.repository.owner:
+            return "issue author is not the repository owner"
+        patch: dict[str, Any] = {"phase": "planning"}
+        if self._ctx.store.load(number) is None:
+            parent = self._github.get_parent(number)
+            patch["role"] = (Role.SLICE if parent else Role.SINGLE).value
+            patch["parent"] = parent.number if parent else None
+        status = out.add(UpsertStatusComment(id=out.next_id(), issue=number, state_patch=patch))
+        out.add(ProjectLabels(id=out.next_id(), issue=number, depends_on=(status,)))
+        out.add(
+            Dispatch(
+                id=out.next_id(),
+                workflow="agent-brief.yml",
+                inputs={"issue": str(number)},
+                depends_on=(status,),
+            )
+        )
+        return None
+
+    def _closed(self, out: ProposalSet, number: int) -> str | None:
+        """A closed slice of a managed split wakes advance on its parent."""
+        parent = self._github.get_parent(number)
+        if parent is None:
+            return "closed issue has no parent"
+        loaded = self._ctx.store.load(parent.number)
+        managed = (loaded is not None and loaded.state.role == Role.PARENT) or parent.has_label(
+            Label.PLAN_SPLIT
+        )
+        if not managed:
+            return f"parent #{parent.number} is not a managed split"
+        out.add(
+            Dispatch(
+                id=out.next_id(),
+                workflow="agent-advance.yml",
+                inputs={"target": str(parent.number)},
+            )
+        )
+        return None

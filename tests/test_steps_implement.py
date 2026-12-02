@@ -1,0 +1,286 @@
+"""ImplementLoop (README 6.4) and ImplementApply (README 6.5): R5, R13, R18."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from steps_fixtures import (
+    BOT,
+    all_of,
+    check_cmd,
+    git,
+    kinds,
+    make_config,
+    make_ctx,
+    make_repo,
+    only,
+    save_state,
+    seed_brief,
+)
+
+from prwright.checks import CheckRunner
+from prwright.engines.fake import FakeEngine, FakeStep
+from prwright.gates import PatchGate
+from prwright.git import GitRepo
+from prwright.github.fake import FakeGitHub
+from prwright.secrets import SecretScanner
+from prwright.state import Role
+from prwright.steps.artifacts import RunArtifacts
+from prwright.steps.implement import (
+    INCOMPLETE_NOTE,
+    NO_PROGRESS_NOTE,
+    ImplementApply,
+    ImplementLoop,
+)
+
+GOOD = {"app.py": "def hello():\n    return 'hi'\n"}
+GOOD_2 = {"app.py": "def hello():\n    return 'hi'  # tidy\n"}
+BAD = {"app.py": "def hello():\n    return 'bye'\n"}
+APPROVE = "VERDICT: approve"
+SECRET = "sk-supersecretvalue-1234567890"
+
+
+class Harness:
+    """A repo, a fake GitHub with an issue and a brief, and the loop's collaborators."""
+
+    def __init__(self, tmp_path: Path, **config: Any) -> None:
+        self.tmp = tmp_path
+        self.repo = make_repo(tmp_path / "repo")
+        self.github = FakeGitHub(
+            owner="owner", bot_login=BOT, default_branch_sha=git(self.repo, "rev-parse", "HEAD")
+        )
+        self.config = make_config(**config)
+        self.ctx = make_ctx(self.config, self.github, self.repo)
+        self.issue = self.github.seed_issue("Add a greeting", "Return hi.")
+        seed_brief(self.github, self.ctx, self.issue.number)
+        self.out = tmp_path / "out"
+
+    def loop(self, *script: FakeStep, **kw: Any) -> tuple[Any, FakeEngine]:
+        engine = FakeEngine(script)
+        checks = CheckRunner(self.config.checks, self.repo, self.tmp / "logs")
+        loop = ImplementLoop(self.ctx, engine, checks, GitRepo(self.repo))
+        return loop.run(self.issue.number, self.out, **kw), engine
+
+    def apply(self, scanner_values: list[str] | None = None, pr: int | None = None) -> Any:
+        """Publish from a fresh clone, as the separate apply job would."""
+        clone = self.tmp / f"apply-{len(list(self.tmp.iterdir()))}"
+        git(self.tmp, "clone", "-q", str(self.repo), str(clone))
+        ctx = make_ctx(self.config, self.github, clone)
+        gate = PatchGate(self.config.protected_paths, self.config.deps, self.config.publish)
+        scanner = SecretScanner(scanner_values or [], self.config.secrets)
+        return ImplementApply(ctx, gate, scanner).apply(self.out, self.issue.number, pr)
+
+
+@pytest.fixture
+def h(tmp_path: Path) -> Harness:
+    return Harness(tmp_path)
+
+
+# --------------------------------------------------------------------------- loop
+
+
+def test_happy_path_is_approved_with_a_full_checkpoint(h: Harness) -> None:
+    record, engine = h.loop(FakeStep("Implemented hello.", edits=GOOD), FakeStep(APPROVE))
+
+    assert (record.result, record.fixes_used, record.last_checks) == ("approved", 0, "passed")
+    assert [r.phase for r in record.rounds] == ["developer", "checks", "reviewer"]
+    assert record.checkpoint.interrupted is False
+    assert "return 'hi'" in (h.out / "agent.patch").read_text()
+    assert (h.out / "result.txt").read_text() == (
+        "Result: approved\nFixes used: 0\nLast checks: passed\n"
+    )
+    assert (h.out / "report.md").read_text().startswith("Implemented hello.")
+    context = engine.requests[0].attachments[0].read_text()
+    assert context.startswith("# Issue: Add a greeting\n\nReturn hi.")
+    assert "## Implementation brief" in context
+    review = engine.requests[1].attachments[0].read_text()
+    assert "## Staged diff" in review and "## Previous findings\nNone." in review
+    assert "## Changes since previous review" not in review
+
+
+def test_checks_fail_then_a_fix_round_passes(h: Harness) -> None:
+    record, engine = h.loop(
+        FakeStep("first try", edits=BAD), FakeStep("fixed", edits=GOOD), FakeStep(APPROVE)
+    )
+
+    assert (record.result, record.fixes_used) == ("approved", 1)
+    assert [r.status for r in record.rounds if r.phase == "checks"] == ["failed", "passed"]
+    fix = engine.requests[1]
+    assert fix.prompt == h.config.prompts.fix_round
+    text = fix.attachments[0].read_text()
+    assert "## Files you changed so far\napp.py | " in text
+    assert "## Feedback to fix" in text and "(exit 1)" in text
+
+
+def test_a_fix_round_that_changes_nothing_stops_with_no_progress(h: Harness) -> None:
+    record, _ = h.loop(FakeStep("first", edits=BAD), FakeStep("did nothing"))
+
+    assert (record.result, record.reason) == ("needs-human", "no_progress")
+    assert NO_PROGRESS_NOTE in (h.out / "report.md").read_text()
+
+
+def test_malformed_reviewer_twice_needs_human(h: Harness) -> None:
+    record, engine = h.loop(FakeStep("done", edits=GOOD), FakeStep("LGTM!"), FakeStep("Looks ok"))
+
+    assert (record.result, record.reason) == ("needs-human", "reviewer_malformed")
+    assert engine.requests[2].session == "fake-session-2"  # same reviewer session
+    assert "Malformed reviewer verdict." in (h.out / "report.md").read_text()
+
+
+def test_malformed_reviewer_repaired_once_is_accepted(h: Harness) -> None:
+    record, _ = h.loop(FakeStep("done", edits=GOOD), FakeStep("LGTM!"), FakeStep(APPROVE))
+    assert record.result == "approved"
+
+
+def test_approve_with_must_is_treated_as_changes(h: Harness) -> None:
+    """R13 / V-REV-4: a fix round is spent instead of handing a defect to the owner."""
+    must = "VERDICT: approve\n- [MUST] app.py:2 wrong text\n  Fix: return 'hi' politely"
+    record, engine = h.loop(
+        FakeStep("done", edits=GOOD),
+        FakeStep(must),
+        FakeStep("polished", edits=GOOD_2),
+        FakeStep(APPROVE),
+    )
+
+    assert (record.result, record.fixes_used) == ("approved", 1)
+    first_review = next(r for r in record.rounds if r.phase == "reviewer")
+    assert first_review.verdict == "changes" and first_review.violation
+    assert "- [MUST] app.py:2 wrong text" in engine.requests[2].attachments[0].read_text()
+    second_review = engine.requests[3].attachments[0].read_text()
+    assert "## Changes since previous review" in second_review
+
+
+def test_incomplete_developer_goes_to_checks_not_error(h: Harness) -> None:
+    """R5: a step-limit stop is feedback, not an error."""
+    record, _ = h.loop(FakeStep("partial", status="incomplete", edits=GOOD), FakeStep(APPROVE))
+
+    assert record.result == "approved"
+    assert INCOMPLETE_NOTE in record.notes
+
+
+def test_failed_developer_ends_in_error(h: Harness) -> None:
+    record, _ = h.loop(FakeStep("boom", status="failed"))
+    assert (record.result, record.reason) == ("error", "developer_failed")
+
+
+def test_fix_cap_stops_with_needs_human(h: Harness) -> None:
+    record, _ = h.loop(FakeStep("first", edits=BAD), max_fixes=0)
+    assert (record.result, record.reason, record.last_checks) == (
+        "needs-human",
+        "max_fixes",
+        "failed",
+    )
+
+
+# --------------------------------------------------------------------------- apply
+
+
+def test_apply_approved_run_pushes_and_opens_a_ready_pr(h: Harness) -> None:
+    h.loop(FakeStep("Implemented hello.", edits=GOOD), FakeStep(APPROVE))
+
+    proposals = h.apply()
+
+    push = only(proposals, "push_branch")
+    assert push.branch == f"agent/issue-{h.issue.number}"
+    assert push.patch_file == "agent.patch"
+    assert push.base_sha == h.github.default_branch_sha
+    assert push.commit_message.startswith(f"Implement #{h.issue.number}\n\nWorkflow-Run: ")
+    pr = only(proposals, "open_pr")
+    assert (pr.title, pr.draft, pr.depends_on) == ("Add a greeting", False, (push.id,))
+    assert pr.labels == ("agent:ready-for-human",)
+    assert pr.body.startswith(f"Closes #{h.issue.number}\n")
+    status = only(proposals, "upsert_status_comment")
+    assert status.state_patch["phase"] == "pr-open"
+    assert status.state_patch["run"]["result"] == "approved"
+    assert "project_labels" in kinds(proposals)
+    assert RunArtifacts(h.out).read_run().gates is not None
+
+
+def test_apply_needs_human_run_opens_a_draft(h: Harness) -> None:
+    h.loop(FakeStep("first", edits=BAD), max_fixes=0)
+    pr = only(h.apply(), "open_pr")
+    assert pr.draft is True
+    assert pr.labels == ("agent:needs-human",)
+
+
+def test_apply_with_a_protected_path_halts_and_publishes_no_code(h: Harness) -> None:
+    edits = {**GOOD, ".github/workflows/evil.yml": "on: push\n"}
+    h.loop(FakeStep("done", edits=edits), FakeStep(APPROVE))
+
+    proposals = h.apply()
+
+    assert kinds(proposals) == ["upsert_status_comment", "project_labels"]
+    status = only(proposals, "upsert_status_comment")
+    assert status.state_patch["halted"]["reason"] == "protected_path"
+    assert ".github/workflows/evil.yml" in status.state_patch["halted"]["detail"]
+
+
+def test_a_secret_in_the_report_fails_closed(h: Harness) -> None:
+    """R18: nothing derived from agent text is posted."""
+    h.loop(FakeStep(f"I used {SECRET} to test", edits=GOOD), FakeStep(APPROVE))
+
+    proposals = h.apply(scanner_values=[SECRET])
+
+    assert kinds(proposals) == ["upsert_status_comment", "project_labels"]
+    status = only(proposals, "upsert_status_comment")
+    assert status.status_line == "failed: secret_detected"
+    assert status.state_patch["halted"]["reason"] == "secret_detected"
+    assert "supersecret" not in proposals.model_dump_json()
+
+
+def test_apply_empty_patch_posts_the_report_on_the_issue(tmp_path: Path) -> None:
+    h = Harness(tmp_path, checks={"commands": [check_cmd("pass")]})
+    h.loop(FakeStep("Nothing to change."), FakeStep(APPROVE))
+
+    proposals = h.apply()
+
+    report = only(proposals, "post_report_comment")
+    assert report.issue == h.issue.number
+    assert "> Nothing to change." in report.body
+    assert only(proposals, "upsert_status_comment").state_patch["run"]["result"] == "needs-human"
+    assert "push_branch" not in kinds(proposals)
+
+
+def test_slice_publish_advances_its_parent(h: Harness) -> None:
+    parent = h.github.seed_issue("Planner")
+    h.github.add_sub_issue(parent.number, h.issue.id)
+    save_state(h.ctx, parent.number, Role.PARENT, approved=True)
+    h.loop(FakeStep("done", edits=GOOD), FakeStep(APPROVE))
+
+    proposals = h.apply()
+
+    assert only(proposals, "dispatch").inputs == {"target": str(parent.number)}
+
+
+def test_ai_fix_run_and_apply_update_the_existing_pr(h: Harness) -> None:
+    head = git(h.repo, "rev-parse", "HEAD")
+    pr = h.github.seed_pr(
+        f"agent/issue-{h.issue.number}", head_sha=head, draft=True, body="old body"
+    )
+    request = h.github.seed_comment(pr.number, "/ai-fix please say hi")
+
+    record, engine = h.loop(
+        FakeStep("Said hi.", edits=GOOD),
+        FakeStep(APPROVE),
+        pr=pr.number,
+        request_comment=request.id,
+    )
+
+    assert (record.result, record.fixes_used, record.target.kind) == ("approved", 1, "fix")
+    assert engine.requests[0].prompt == h.config.prompts.owner_fix
+    request_file = engine.requests[0].attachments[1].read_text()
+    assert request_file.startswith("## Owner request\nplease say hi\n\n## Previous agent report\n")
+    assert "old body" in request_file
+
+    proposals = h.apply(pr=pr.number)
+    push = only(proposals, "push_branch")
+    assert push.is_fix and push.base_sha == head
+    assert push.commit_message.startswith(f"Apply /ai-fix on #{pr.number}")
+    report = only(proposals, "post_report_comment")
+    assert report.issue == pr.number
+    assert f"<!-- prwright:report v1 pr={pr.number} run=42 -->" in report.body
+    assert only(proposals, "update_pr").pr == pr.number
+    assert only(proposals, "mark_ready").pr == pr.number
+    assert all_of(proposals, "open_pr") == []

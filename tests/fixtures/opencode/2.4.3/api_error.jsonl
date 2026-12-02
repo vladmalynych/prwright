@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1764700000000,"sessionID":"ses_root04","part":{"id":"prt_301","sessionID":"ses_root04","messageID":"msg_301","type":"step-start"}}
+{"type":"error","timestamp":1764700001000,"sessionID":"ses_root04","error":{"type":"APIError","message":"litellm: 503 Service Unavailable"}}
