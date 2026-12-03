@@ -16,7 +16,6 @@ jobs:
         with: {client-id: "${{ vars.AIB_APP_CLIENT_ID }}", private-key: "${{ secrets.AIB_APP_PRIVATE_KEY }}"}
       - uses: actions/checkout@v5
         with: {ref: master, persist-credentials: false}
-      - run: python -m pip install ./tools/prwright
       - run: prwright --config .github/prwright.yml advance --target "$TARGET"
         env:
           AIB_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
