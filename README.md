@@ -935,6 +935,7 @@ split:
 
 cascade:
   max_validation_rounds: 2
+  auto_approve: false                 # true: a new top-level issue the owner opens is approved as if they commented /ai-implement
   fix_issue_type: Task
   reconcile_cron: "17 * * * *"
   max_prs_per_day: 10
@@ -1075,7 +1076,7 @@ Only the first line can carry a command. `/ai-fixture`, `/ai-fix-later` and `/fi
 
 ### 6.1 `event` (issues opened, reopened, closed)
 
-- **`opened`/`reopened`.** The step continues only when `issue.user.login == owner` **[Changed]**. Today anyone who can open an issue gets the enhancer run on it, which matters if the repo or a mirror goes public. It also requires `sender.type != Bot`. That filter means App-created slices do not start planning on their own; advance briefs them when it reaches them. The step writes an initial state (`role` is `single`, or `slice` if a parent exists) and dispatches `agent-brief.yml`.
+- **`opened`/`reopened`.** The step continues only when `issue.user.login == owner` **[Changed]**. Today anyone who can open an issue gets the enhancer run on it, which matters if the repo or a mirror goes public. It also requires `sender.type != Bot`. That filter means App-created slices do not start planning on their own; advance briefs them when it reaches them. The step writes an initial state (`role` is `single`, or `slice` if a parent exists) and dispatches `agent-brief.yml`. With `cascade.auto_approve: true`, a new issue that has no parent also gets `approved` (with no `comment_id`), so the brief goes straight on to split or implement without `/ai-implement`. A reopened issue keeps the approval or halt it had, and `/ai-implement` still resumes or re-runs. To keep one issue out of the cascade, open it with `ai:stop`.
 - **`closed`.** The step continues only when the sender is not a Bot and the issue has a parent whose state shows a managed split (or a legacy `plan:split` label). It then dispatches `agent-advance.yml` with the parent as target. **[Current]** Merging a slice PR with `Closes #N` closes the slice with the owner as actor, so the event fires even though the bot opened the PR ([GitHub agent workflow two manual gates](reports/GitHub%20agent%20workflow%20two%20manual%20gates.md)).
 
 ### 6.2 `brief run` / `brief apply`
