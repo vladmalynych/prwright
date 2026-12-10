@@ -27,6 +27,7 @@ from prwright.markers import report_marker
 from prwright.models import Comment, PullRequest, WorkflowRun
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import (
+    ConvertToDraft,
     MarkReady,
     OpenPr,
     ProposalSet,
@@ -640,6 +641,9 @@ class _Publish:
         """Nothing to publish: post the report where the owner will see it (README 6.5)."""
         result = "needs-human" if record.result == "approved" else record.result
         self._out.report(pull.number if pull else self._issue, report)
+        if pull is not None and not pull.draft:
+            # Nothing changed, so the PR needs the owner: a draft halts the cascade (6.3).
+            self.set.add(ConvertToDraft(id=self.set.next_id(), pr=pull.number))
         self._out.status_and_labels(self._issue, {"run": self._run_info(record, result)})
         return self.set
 
@@ -706,10 +710,15 @@ class _Publish:
         approved = record.result == "approved"
         if approved and pull.draft:
             self.set.add(MarkReady(id=self.set.next_id(), pr=pull.number, depends_on=(updated,)))
+        elif not approved and not pull.draft:
+            # Like a new PR, a fixed PR the reviewer did not approve is a draft (README 6.5).
+            self.set.add(
+                ConvertToDraft(id=self.set.next_id(), pr=pull.number, depends_on=(updated,))
+            )
         pr_info = {
             "number": pull.number,
             "branch": pull.head_branch,
-            "draft": pull.draft and not approved,
+            "draft": not approved,
             "last_result": record.result,
         }
         self._after_publish(record, gate, pr_info, depends_on=push)

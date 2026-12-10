@@ -336,3 +336,21 @@ def test_ci_fix_refuses_a_run_that_does_not_match_the_pr(
     assert record.result == "error" and record.reason.startswith("ci_guard: ")
     assert problem in record.reason
     assert engine.requests == []
+
+
+def test_a_fix_the_reviewer_does_not_approve_turns_a_ready_pr_into_a_draft(h: Harness) -> None:
+    head = git(h.repo, "rev-parse", "HEAD")
+    pr = h.github.seed_pr(f"agent/issue-{h.issue.number}", head_sha=head, draft=False)
+    request = h.github.seed_comment(pr.number, "/ai-fix say bye")
+    h.loop(
+        FakeStep("Said bye.", edits=BAD),
+        FakeStep("VERDICT: changes\n- [MUST] say hi"),
+        pr=pr.number,
+        request_comment=request.id,
+        max_fixes=1,
+    )
+
+    proposals = h.apply(pr=pr.number)
+
+    assert only(proposals, "convert_to_draft").pr == pr.number
+    assert all_of(proposals, "mark_ready") == []
