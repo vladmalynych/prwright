@@ -155,6 +155,8 @@ class SplitConfig(_Section):
 
 class CascadeConfig(_Section):
     max_validation_rounds: int = 2
+    # Approve a new top-level issue the owner opens, as if they had commented /ai-implement.
+    auto_approve: bool = False
     fix_issue_type: str = "Task"
 
 

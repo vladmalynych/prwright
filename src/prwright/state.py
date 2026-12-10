@@ -76,7 +76,7 @@ class _Model(BaseModel):
 
 class Approval(_Model):
     by: str
-    comment_id: int
+    comment_id: int | None = None  # None: approved automatically when the owner opened the issue
     at: datetime
 
 

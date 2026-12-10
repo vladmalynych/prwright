@@ -8,7 +8,7 @@ from typing import Any
 from prwright.context import RunContext
 from prwright.markers import Label
 from prwright.proposals import Dispatch, Noop, ProjectLabels, ProposalSet, UpsertStatusComment
-from prwright.state import Role
+from prwright.state import Role, utcnow
 
 log = logging.getLogger("prwright.steps.event")
 
@@ -44,11 +44,21 @@ class EventStep:
         if author != self._ctx.config.repository.owner:
             return "issue author is not the repository owner"
         patch: dict[str, Any] = {"phase": "planning"}
+        status_line = ""
         if self._ctx.store.load(number) is None:
             parent = self._github.get_parent(number)
             patch["role"] = (Role.SLICE if parent else Role.SINGLE).value
             patch["parent"] = parent.number if parent else None
-        status = out.add(UpsertStatusComment(id=out.next_id(), issue=number, state_patch=patch))
+            # Only a new top-level issue: slices inherit the parent's approval, and a
+            # reopened issue keeps whatever approval or halt it had.
+            if parent is None and self._ctx.config.cascade.auto_approve:
+                patch["approved"] = {"by": author, "comment_id": None, "at": utcnow().isoformat()}
+                status_line = f"approved automatically (opened by @{author})"
+        status = out.add(
+            UpsertStatusComment(
+                id=out.next_id(), issue=number, state_patch=patch, status_line=status_line
+            )
+        )
         out.add(ProjectLabels(id=out.next_id(), issue=number, depends_on=(status,)))
         out.add(
             Dispatch(

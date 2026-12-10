@@ -284,7 +284,54 @@ def test_owner_opened_issue_starts_planning(ctx: RunContext, gh: FakeGitHub) -> 
     apply(ctx, EventStep(ctx).handle(event))
     state = state_of(ctx, issue.number)
     assert state.role == Role.SINGLE and state.phase == Phase.PLANNING
+    assert state.approved is None  # cascade.auto_approve is off by default
     assert gh.dispatches == [("agent-brief.yml", {"issue": str(issue.number)})]
+
+
+def issues_event(action: str, number: int) -> dict[str, Any]:
+    return {
+        "action": action,
+        "issue": {"number": number, "user": {"login": "owner"}},
+        "sender": {"login": "owner", "type": "User"},
+    }
+
+
+@pytest.fixture
+def auto_ctx(gh: FakeGitHub, tmp_path: Path) -> RunContext:
+    config = Config.model_validate(
+        {
+            "schema_version": 1,
+            "repository": {"owner": "owner"},
+            "cascade": {"auto_approve": True},
+        }
+    )
+    return RunContext(config=config, github=gh, repo="owner/repo", workdir=tmp_path, run_id=500)
+
+
+def test_auto_approve_approves_a_new_owner_issue(auto_ctx: RunContext, gh: FakeGitHub) -> None:
+    issue = gh.seed_issue("New")
+    apply(auto_ctx, EventStep(auto_ctx).handle(issues_event("opened", issue.number)))
+    state = state_of(auto_ctx, issue.number)
+    assert state.approved is not None
+    assert state.approved.by == "owner" and state.approved.comment_id is None
+    assert state.role == Role.SINGLE and state.phase == Phase.PLANNING
+    assert gh.dispatches == [("agent-brief.yml", {"issue": str(issue.number)})]
+    assert "approved automatically" in gh.comments_on(issue.number)[-1].body
+
+
+def test_auto_approve_skips_sub_issues_and_reopened_issues(
+    auto_ctx: RunContext, gh: FakeGitHub
+) -> None:
+    parent = gh.seed_issue("Parent")
+    child = gh.seed_issue("Child")
+    gh.add_sub_issue(parent.number, child.id)
+    apply(auto_ctx, EventStep(auto_ctx).handle(issues_event("opened", child.number)))
+    assert state_of(auto_ctx, child.number).approved is None
+
+    halted = gh.seed_issue("Halted")
+    auto_ctx.store.save(BotState(issue=halted.number, role=Role.SINGLE, phase=Phase.HALTED))
+    apply(auto_ctx, EventStep(auto_ctx).handle(issues_event("reopened", halted.number)))
+    assert state_of(auto_ctx, halted.number).approved is None
 
 
 def test_reconcile_clears_agent_running_for_a_dead_run_r4(ctx: RunContext, gh: FakeGitHub) -> None:
