@@ -5,6 +5,7 @@ on:
       issue: {type: string, required: true}
       pr: {type: string, required: false}
       request_comment: {type: string, required: false}
+      ci_run: {type: string, required: false}
       max_fixes: {type: choice, options: ["0","1","2","3","4","5","6","7","8","9","10"], default: "10"}
 concurrency: {group: "aib-implement", cancel-in-progress: false, queue: max}
 jobs:
@@ -12,17 +13,18 @@ jobs:
     if: vars.PRWRIGHT_ENABLED == 'true' && github.run_attempt == 1 && (github.actor == github.repository_owner || github.actor == 'github-actions[bot]')
     runs-on: planner-ai
     timeout-minutes: 600
-    permissions: {contents: read, issues: read, pull-requests: read}
+    permissions: {contents: read, issues: read, pull-requests: read, actions: read}
     steps:
       - uses: actions/checkout@v5
         with: {ref: master, persist-credentials: false}
-      - run: prwright --config .github/prwright.yml implement run --issue "$IN_ISSUE" --pr "$IN_PR" --request-comment "$IN_REQUEST_COMMENT" --max-fixes "$IN_MAX_FIXES" --out "$RUNNER_TEMP/aib-out"
+      - run: prwright --config .github/prwright.yml implement run --issue "$IN_ISSUE" --pr "$IN_PR" --request-comment "$IN_REQUEST_COMMENT" --ci-run "$IN_CI_RUN" --max-fixes "$IN_MAX_FIXES" --out "$RUNNER_TEMP/aib-out"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
           IN_ISSUE: ${{ inputs.issue }}
           IN_PR: ${{ inputs.pr }}
           IN_REQUEST_COMMENT: ${{ inputs.request_comment }}
+          IN_CI_RUN: ${{ inputs.ci_run }}
           IN_MAX_FIXES: ${{ inputs.max_fixes }}
       - uses: actions/upload-artifact@v4
         if: always()

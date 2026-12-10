@@ -1,6 +1,6 @@
 # Prwright turns owner approvals into tested PRs
 
-**prwright** is a config-driven Python package (`prwright`). Six thin GitHub Actions workflows on the existing `planner-ai` ARC runners call it. It turns an owner-filed issue into one tested, reviewed pull request per slice, using OpenCode 2.4.x headlessly against the in-cluster LiteLLM proxy. The owner takes exactly two kinds of manual step. Once per parent, they file the issue with `/ai-issue` and approve it with `/ai-implement`. Once per slice PR, they either merge it or comment `/ai-fix`. Everything else is automatic: the brief, the split into ordered sub-issues, the cascade from one slice to the next, the develop → checks → review loop, publishing a PR whose CI has already run, validation of the parent with a bounded `[fix]` loop, and halts that wait for the owner to resume. For an N-slice parent this cuts owner actions from about 3N+1 to N+2. The authoritative state is a hidden JSON block in one bot status comment per issue. Labels are only a projection of that state, which removes the label drift seen on #28. Security comes from the architecture, not the prompts. The agent process never holds a GitHub write credential. Every GitHub write goes through a deterministic Proposal/Applier gate that uses a GitHub App token with no `workflows` or administration permission. A single protected-path list, which now includes `pyproject.toml`, is enforced both on the agent and at publish. The most important platform finding is that this private, user-owned repo is on GitHub Free, where rulesets and branch protection return 403. **No server-side merge gate exists, so "a human merges" holds only because the bot's code can never merge and can only push to `agent/*` branches.** Upgrading to Pro brings back a platform gate. The spec keeps every machine-parsed contract of today's bash pipeline byte-for-byte, deliberately changes 23 behaviours that were accidental or harmful, and marks each unverified claim and design inference.
+**prwright** is a config-driven Python package (`prwright`). Seven thin GitHub Actions workflows on the existing `planner-ai` ARC runners call it. It turns an owner-filed issue into one tested, reviewed pull request per slice, using OpenCode 2.4.x headlessly against the in-cluster LiteLLM proxy. The owner takes exactly two kinds of manual step. Once per parent, they file the issue with `/ai-issue` and approve it with `/ai-implement`. Once per slice PR, they either merge it or comment `/ai-fix`. Everything else is automatic: the brief, the split into ordered sub-issues, the cascade from one slice to the next, the develop → checks → review loop, publishing a PR whose CI has already run, validation of the parent with a bounded `[fix]` loop, and halts that wait for the owner to resume. For an N-slice parent this cuts owner actions from about 3N+1 to N+2. The authoritative state is a hidden JSON block in one bot status comment per issue. Labels are only a projection of that state, which removes the label drift seen on #28. Security comes from the architecture, not the prompts. The agent process never holds a GitHub write credential. Every GitHub write goes through a deterministic Proposal/Applier gate that uses a GitHub App token with no `workflows` or administration permission. A single protected-path list, which now includes `pyproject.toml`, is enforced both on the agent and at publish. The most important platform finding is that this private, user-owned repo is on GitHub Free, where rulesets and branch protection return 403. **No server-side merge gate exists, so "a human merges" holds only because the bot's code can never merge and can only push to `agent/*` branches.** Upgrading to Pro brings back a platform gate. The spec keeps every machine-parsed contract of today's bash pipeline byte-for-byte, deliberately changes 23 behaviours that were accidental or harmful, and marks each unverified claim and design inference.
 
 ## How to read this specification
 
@@ -66,6 +66,7 @@ Three conditional interventions are part of normal operation but are not gates. 
 | Cascade (advance) | `/ai-implement`; a slice briefed `plan:ready`; a slice closed `completed`; the hourly reconcile sweep | Brief or implement the first open slice with no open blockers, or validate the parent |
 | Build loop | Dispatch from advance, or `/ai-fix` | Develop → checks → review rounds, up to `max_fixes` |
 | Publish | End of the build loop | A **ready** PR when every check passed and the reviewer approved, otherwise a **draft** PR labelled `agent:needs-human`. CI runs because the App token pushed the PR |
+| CI on the PR (optional, `ci.*`) | The CI workflow completes on an agent PR | Passed: merge an approved ready PR and advance (`ci.auto_merge`). Failed: re-run the failed jobs, then fix rounds with the CI log, then a draft and an owner mention (6.8) |
 | Parent validation | All slices closed `completed` | Checks on default-branch HEAD + acceptance agent. On accept, close the parent. On reject, create a `[fix]` slice (at most 2 rounds) |
 | Halts and resume | needs-info, blocked, not_planned, needs-human PR, deps change, validation exhausted, `ai:stop` | Parent labelled `ai:needs-human` with the reason in the status comment. `/ai-implement` resumes |
 
@@ -178,10 +179,11 @@ prwright [--config PATH] [--dry-run] [--log-format json|console] <command>
 
   command          --event $GITHUB_EVENT_PATH    # issue_comment: parse, auth, react, record, dispatch
   event            --event $GITHUB_EVENT_PATH    # issues opened/reopened/closed → dispatch brief/advance
+  ci               --event $GITHUB_EVENT_PATH    # workflow_run completed → merge, re-run or CI fix (6.8)
   brief run        --issue N --out DIR           # agent; no write token
   brief apply      --in DIR                      # App token
   advance          --target N                    # parent or single issue; App token
-  implement run    --issue N [--pr M --request-comment C] [--max-fixes K] --out DIR
+  implement run    --issue N [--pr M [--request-comment C | --ci-run R]] [--max-fixes K] --out DIR
   implement apply  --in DIR                      # publish
   validate run     --parent P --out DIR
   validate apply   --in DIR
@@ -941,6 +943,14 @@ cascade:
   max_prs_per_day: 10
   halt_on: [needs_info, blocked, slice_not_planned, pr_needs_human, deps_change]
 
+ci:                                   # the ci step (6.8); agent-ci.yml must list the same workflow name
+  workflow: CI
+  auto_merge: false                   # true: merge an approved, ready agent PR once CI passed on its head
+  merge_method: squash
+  reruns: 1                           # re-run the failed jobs this often before a fix round
+  max_fixes: 2                        # CI-driven fix rounds per issue, then a draft and an owner mention
+  log_tail_lines: 150
+
 publish:
   branch_prefix: agent/issue-
   draft_unless_approved: true
@@ -1241,6 +1251,29 @@ The check runner executes commands outside the agent, with the runner environmen
 
 This catches missed or delayed `issues: closed` events. #28 is still open after its last slice #53 closed at 2026-12-02T17:16:33Z, and no advance run followed. The cause is unknown ([research note: current contracts Q3](research_notes/Agent%20issue%20bot%20specification/current_contracts.md)). Note that GitHub may delay scheduled runs.
 
+### 6.8 `ci`: merge on green, fix on red
+
+**[Changed 0.1.x]** `agent-ci.yml` runs `prwright ci` on every `workflow_run: completed` of the
+CI workflow named by `ci.workflow`. The step acts only on the open, same-repo agent PR whose
+head is exactly the commit CI ran on, while no implement run for its issue is in flight, the
+kill switch is on, the issue has no `ai:stop`, and its cascade is not halted (a `pr_needs_human`
+or `ci_failed` halt does not count once the PR is no longer a draft).
+
+- **Passed.** With `ci.auto_merge: true`, a PR that is not a draft, carries
+  `agent:ready-for-human` and no `agent:deps-change`, and whose last run the reviewer approved
+  is merged with `ci.merge_method` at that exact head, and its branch is deleted. The issue
+  moves to `merged`, and the parent of a slice is advanced: the merge closes the slice as the
+  App, and the `event` step ignores bot-sent events (R-ID-2). The Applier re-checks every
+  condition against live data before it calls the merge (R-MERGE-1).
+- **Failed** (`failure` or `timed_out`). Attempts up to `ci.reruns` re-run the failed jobs
+  (with GITHUB_TOKEN, which needs `actions: write`). After that, up to `ci.max_fixes` times
+  per issue, the step dispatches `agent-implement.yml` with `issue`, `pr` and `ci_run`. That
+  fix round checks that the run failed on the PR's current head, gives the developer the last
+  `ci.log_tail_lines` lines of each failed job (untrusted, invisible characters stripped,
+  capped at 32 KiB) with `prompts.ci_fix`, and then runs the usual checks and review. Once the
+  rounds are used up, the PR becomes a draft, the owner is mentioned on it, and the cascade
+  halts with `ci_failed`, which clears like `pr_needs_human`.
+
 ---
 
 ## 7. GitHub layer: endpoints, identity, events and the Free-plan merge gap
@@ -1306,7 +1339,8 @@ Token rules:
 | `agent-events.yml` | `issues: [opened, reopened, closed]`; `schedule: "17 * * * *"`; `workflow_dispatch` | `event` or `reconcile` (App token) | `contents: read`, `actions: write` | `aib-issue-<n>` / `aib-reconcile`, `queue: max` |
 | `agent-brief.yml` | `workflow_dispatch(issue, reason)` | `run` → `apply` | run: `contents: read, issues: read`; apply: `contents: read, actions: write` | `aib-brief-<issue>`, `cancel-in-progress: true` **[Current]** |
 | `agent-advance.yml` | `workflow_dispatch(target)` | `advance` (App token) | `contents: read`, `actions: write` | `aib-parent-<target>`, `queue: max` |
-| `agent-implement.yml` | `workflow_dispatch(issue, pr, request_comment, max_fixes)` | `work` → `publish` | work: `contents: read, issues: read, pull-requests: read`; publish: `contents: read, actions: write` | `aib-implement` (global), `queue: max`, `cancel-in-progress: false` **[Current]** |
+| `agent-implement.yml` | `workflow_dispatch(issue, pr, request_comment, ci_run, max_fixes)` | `work` → `publish` | work: `contents: read, issues: read, pull-requests: read, actions: read` (CI logs); publish: `contents: read, actions: write` | `aib-implement` (global), `queue: max`, `cancel-in-progress: false` **[Current]** |
+| `agent-ci.yml` | `workflow_run: [completed]` of `ci.workflow` | `ci` (App token) | `contents: read`, `actions: write` (dispatch, re-run) | `aib-ci-<head_branch>`, `queue: max` |
 | `agent-validate.yml` | `workflow_dispatch(parent)` | `run` → `apply` | as brief | `aib-parent-<parent>`, `queue: max` (shared with advance) |
 
 Notes:
@@ -1385,7 +1419,7 @@ Context values reach `run:` only through `env:`, never by interpolation into the
 
 Consequences, all **MUST**:
 
-1. **R-MERGE-1.** No bot code path calls a merge, auto-merge, approve-review or ref-update endpoint outside `agent/issue-*`. `GitHubPort` has no such methods, and a test (R21) asserts that the package source contains none of `"/merge"`, `mergePullRequest`, `enablePullRequestAutoMerge`, `event="APPROVE"`. The App's `pull_requests: write` permission technically allows merging, so this guarantee lives in code, not on the platform.
+1. **R-MERGE-1 [Changed 0.1.x].** The bot merges only through the `ci` step (6.8), only with `ci.auto_merge: true`, and only an approved, ready agent PR at the exact head its CI passed on. `GitHubPort.merge_pr` is the single merge method; the Applier re-checks every condition against live data before calling it. No code path calls auto-merge, approve-review, or a ref update outside `agent/issue-*`. A test (R21) asserts that `mergePullRequest`, `enablePullRequestAutoMerge` and `event="APPROVE"` appear nowhere, that the merge endpoint appears only in the REST client, and that only the Applier calls `merge_pr`. With `ci.auto_merge: false` (the default) the bot never merges. On GitHub Free there is no platform gate, so this guarantee lives in code.
 2. **R-MERGE-2.** No branch protection stops a push to `master` by anything holding `contents: write`. R-PUSH-1 is therefore a security control, not a convenience.
 3. **R-MERGE-3.** CODEOWNERS-required review does not take effect without branch protection. CODEOWNERS is still protected from agent edits, but it gives no merge-time guarantee on Free.
 

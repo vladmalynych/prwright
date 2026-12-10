@@ -1,0 +1,27 @@
+name: agent-ci
+# After CI finishes on an agent PR: merge it when green (ci.auto_merge), or re-run / fix it
+# when red (README 6.8). List the workflow named by `ci.workflow` in .github/prwright.yml.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+concurrency: {group: "aib-ci-${{ github.event.workflow_run.head_branch }}", queue: max}
+jobs:
+  ci:
+    if: >-
+      vars.PRWRIGHT_ENABLED == 'true' && github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'agent/issue-')
+    runs-on: planner-ai
+    timeout-minutes: 5
+    permissions: {contents: read, actions: write}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with: {client-id: "${{ vars.AIB_APP_CLIENT_ID }}", private-key: "${{ secrets.AIB_APP_PRIVATE_KEY }}"}
+      - uses: actions/checkout@v5
+        with: {ref: master, persist-credentials: false}
+      - run: prwright --config .github/prwright.yml ci --event "$GITHUB_EVENT_PATH"
+        env:
+          AIB_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          AIB_DISPATCH_TOKEN: ${{ github.token }}
+          PRWRIGHT_ENABLED: ${{ vars.PRWRIGHT_ENABLED }}

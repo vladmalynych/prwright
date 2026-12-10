@@ -41,6 +41,8 @@ class PostReportComment(_Proposal):
     kind: Literal["post_report_comment"] = "post_report_comment"
     issue: int  # issue or PR number
     body: str
+    # Prefix the neutralized body with a real @owner mention, so GitHub notifies the owner.
+    mention_owner: bool = False
 
 
 class ProjectLabels(_Proposal):
@@ -109,6 +111,25 @@ class MarkReady(_Proposal):
     pr: int
 
 
+class ConvertToDraft(_Proposal):
+    kind: Literal["convert_to_draft"] = "convert_to_draft"
+    pr: int
+
+
+class MergePr(_Proposal):
+    """Merge an approved agent PR whose CI passed on `head_sha` (README 6.8, R-MERGE-1)."""
+
+    kind: Literal["merge_pr"] = "merge_pr"
+    pr: int
+    issue: int
+    head_sha: str
+
+
+class RerunFailedJobs(_Proposal):
+    kind: Literal["rerun_failed_jobs"] = "rerun_failed_jobs"
+    run_id: int
+
+
 class AddReaction(_Proposal):
     kind: Literal["add_reaction"] = "add_reaction"
     comment_id: int
@@ -138,6 +159,9 @@ Proposal = Annotated[
     | OpenPr
     | UpdatePr
     | MarkReady
+    | ConvertToDraft
+    | MergePr
+    | RerunFailedJobs
     | AddReaction
     | Dispatch
     | Noop,
@@ -157,6 +181,9 @@ KIND_CAPS: dict[str, int | None] = {
     "open_pr": 1,
     "update_pr": 1,
     "mark_ready": 1,
+    "convert_to_draft": 1,
+    "merge_pr": 1,
+    "rerun_failed_jobs": 1,
     "add_reaction": 2,
     "dispatch": 2,
     "noop": None,

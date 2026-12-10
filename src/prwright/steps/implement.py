@@ -24,7 +24,7 @@ from prwright.gates import GateReport, PatchGate, is_full_sha, parse_agent_branc
 from prwright.git import GitRepo
 from prwright.labels import desired_pr_labels
 from prwright.markers import report_marker
-from prwright.models import Comment, PullRequest
+from prwright.models import Comment, PullRequest, WorkflowRun
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import (
     MarkReady,
@@ -33,7 +33,7 @@ from prwright.proposals import (
     PushBranch,
     UpdatePr,
 )
-from prwright.sanitize import Sanitizer
+from prwright.sanitize import Sanitizer, strip_invisible, truncate_utf8
 from prwright.secrets import SecretScanner
 from prwright.state import HaltReason, Phase, utcnow
 from prwright.steps.artifacts import (
@@ -67,6 +67,8 @@ INCOMPLETE_NOTE = (
 NO_PROGRESS_NOTE = "No progress after fix."
 CHECKS_FAILED_VERDICT = "VERDICT: changes (checks failed)"
 DEFAULT_FIX_REQUEST = "Resolve the unresolved MUST findings in the previous report."
+CI_FAILED_CONCLUSIONS = frozenset({"failure", "timed_out"})
+MAX_CI_LOG_BYTES = 32_768
 REPORT_MARKER_PREFIX = "<!-- prwright:report v1"
 
 
@@ -98,8 +100,13 @@ class ImplementLoop:
         pr: int | None = None,
         request_comment: int | None = None,
         max_fixes: int | None = None,
+        ci_run: int | None = None,
     ) -> RunRecord:
-        """Run the loop for `issue` (or `/ai-fix` on `pr`) and return the final `run.json`."""
+        """Run the loop for `issue` (or a fix on `pr`) and return the final `run.json`.
+
+        A fix is driven by the owner's `/ai-fix` comment, or by `ci_run`: the failed CI run
+        of the PR's head, whose failed-job logs the developer gets (README 6.8).
+        """
         if out_dir.resolve().is_relative_to(self._git.path.resolve()):
             raise ValueError("out_dir must be outside the working copy: `git add -A` stages it")
         cfg = self._ctx.config
@@ -127,6 +134,15 @@ class ImplementLoop:
             problem = self._pr_problem(pull, issue)
             if problem is not None:
                 return self._abort(record, artifacts, f"pr_guard: {problem}")
+        ci = None
+        if ci_run is not None:
+            if pull is None:
+                return self._abort(record, artifacts, "ci_guard: a CI fix needs the PR")
+            ci = self._ctx.github.get_run(ci_run)
+            problem = self._ci_problem(ci, pull)
+            if problem is not None:
+                return self._abort(record, artifacts, f"ci_guard: {problem}")
+        if pull is not None:
             self._git.checkout_detached(pull.head_sha)
         if not self._checks.run_setup(cfg.setup).passed:
             return self._abort(record, artifacts, "setup_failed")
@@ -137,7 +153,16 @@ class ImplementLoop:
         run = _LoopRun(
             self._ctx, self._engine, self._checks, self._git, artifacts, record, inputs, self._clock
         )
-        return run.execute(pull, request_comment)
+        return run.execute(pull, request_comment, ci)
+
+    @staticmethod
+    def _ci_problem(run: WorkflowRun, pull: PullRequest) -> str | None:
+        """The CI run must be a failed run of exactly the PR head being fixed."""
+        if run.head_branch != pull.head_branch or run.head_sha != pull.head_sha:
+            return f"run {run.id} is not on the current head of #{pull.number}"
+        if run.conclusion not in CI_FAILED_CONCLUSIONS:
+            return f"run {run.id} did not fail (conclusion {run.conclusion!r})"
+        return None
 
     def _pr_problem(self, pull: PullRequest, issue: int) -> str | None:
         """The `/ai-fix` guard (README 5.10 Base, 6.4 setup)."""
@@ -216,6 +241,25 @@ class _Inputs:
             f"{self._latest_report(pull, comments)}\n",
         )
 
+    def ci_request_file(self, pull: PullRequest, run: WorkflowRun) -> Path:
+        """The request of a CI-driven fix: the failed jobs' log tails (README 6.8).
+
+        The log is output of the agent's own code, so it is untrusted like the issue: it
+        loses invisible characters and is capped, and the prompt says so.
+        """
+        tail = self._ctx.config.ci.log_tail_lines
+        jobs = self._ctx.github.failed_job_logs(run.id, tail)
+        parts = [f"### {name}\n```\n{text}\n```" for name, text in jobs]
+        log, _ = strip_invisible("\n\n".join(parts) or "No failed job log was available.")
+        log, _ = truncate_utf8(log, MAX_CI_LOG_BYTES)
+        comments = self._ctx.github.list_comments(pull.number)
+        return self.write(
+            "request.md",
+            f"## CI failure\nCI run {run.url or run.id} failed on the PR head "
+            f"`{run.head_sha[:12]}`. Last {tail} lines of each failed job:\n\n{log}\n\n"
+            f"## Previous agent report\n{self._latest_report(pull, comments)}\n",
+        )
+
     def _latest_report(self, pull: PullRequest, comments: list[Comment]) -> str:
         bot = self._ctx.config.identity.bot_login
         reports = [c for c in comments if c.author == bot and REPORT_MARKER_PREFIX in c.body]
@@ -264,12 +308,18 @@ class _LoopRun:
 
     # --- the loop -------------------------------------------------------------------
 
-    def execute(self, pull: PullRequest | None, request_comment: int | None) -> RunRecord:
+    def execute(
+        self, pull: PullRequest | None, request_comment: int | None, ci: WorkflowRun | None = None
+    ) -> RunRecord:
         record = self._record
         max_fixes = record.max_fixes or 0
         context = self._inputs.context_file()
         if pull is None:
             developer = self._develop(self._cfg.prompts.implement, [context])
+        elif ci is not None:
+            request = self._inputs.ci_request_file(pull, ci)
+            record.fixes_used = 1
+            developer = self._develop(self._cfg.prompts.ci_fix, [context, request])
         else:
             request = self._inputs.request_file(pull, request_comment)
             record.fixes_used = 1
