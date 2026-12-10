@@ -2,23 +2,25 @@
 
 `FakeGitHub` behaves like the REST adapter where tests can observe it: issues and PRs share
 one number sequence, sub-issue and dependency links take numeric ids, re-adding a link is
-idempotent, and unknown numbers raise `GitHubError`. Like the port, it has no merge,
-auto-merge or review-approval method (R-MERGE-1).
+idempotent, and unknown numbers raise `GitHubError`. Like the port, its only merge is
+`merge_pr`, which refuses a moved head, and it has no auto-merge or review approval.
 """
 
 from __future__ import annotations
 
 import itertools
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 
 from prwright.errors import GitHubError
-from prwright.github.port import CloseReason, Reaction
+from prwright.github.port import CloseReason, MergeMethod, Reaction
 from prwright.github.rest import RUN_ACTIVE_STATUSES
-from prwright.models import Comment, Issue, IssueState, PullRequest
+from prwright.models import Comment, Issue, IssueState, PullRequest, WorkflowRun
 
 DEFAULT_LABEL_COLOR = "ededed"
+_CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)", re.IGNORECASE)
 
 LabelUpdate = Callable[[tuple[str, ...]], tuple[str, ...]]
 
@@ -30,7 +32,9 @@ class FakeGitHub:
     `issues`, `prs`, `comments` (comment id -> (issue number, Comment)), `repo_labels`
     (name -> color), `sub_issues` (parent number -> child numbers), `blocked_by`
     (issue number -> blocker numbers), `runs` (run id -> status), `dispatches`
-    ((workflow, inputs) in call order) and `reactions` ((comment id, content)).
+    ((workflow, inputs) in call order), `reactions` ((comment id, content)),
+    `workflow_runs` and `job_logs` (run id -> [(job, log)]), and the CI writes `merges`
+    ((pr, sha, method)), `deleted_branches` and `reruns` (run ids).
     """
 
     def __init__(
@@ -53,6 +57,11 @@ class FakeGitHub:
         self.runs: dict[int, str] = {}
         self.dispatches: list[tuple[str, dict[str, str]]] = []
         self.reactions: list[tuple[int, Reaction]] = []
+        self.workflow_runs: dict[int, WorkflowRun] = {}
+        self.job_logs: dict[int, list[tuple[str, str]]] = {}
+        self.merges: list[tuple[int, str, MergeMethod]] = []
+        self.deleted_branches: list[str] = []
+        self.reruns: list[int] = []
 
         self._numbers = itertools.count(1)  # issues and PRs share numbers, as on GitHub
         self._issue_ids = itertools.count(1001)
@@ -151,6 +160,12 @@ class FakeGitHub:
         """Record a workflow run with a REST `status` such as "in_progress" or "completed"."""
         self.runs[run_id] = status
 
+    def seed_workflow_run(self, run: WorkflowRun, logs: Iterable[tuple[str, str]] = ()) -> None:
+        """Record a full workflow run and the logs of its failed jobs."""
+        self.workflow_runs[run.id] = run
+        self.runs[run.id] = run.status
+        self.job_logs[run.id] = list(logs)
+
     def comments_on(self, n: int) -> list[Comment]:
         """Comments on issue or PR `n`, oldest first."""
         return [c for number, c in self.comments.values() if number == n]
@@ -200,6 +215,18 @@ class FakeGitHub:
 
     def list_open_issues(self) -> list[Issue]:
         return [issue for issue in self.issues.values() if issue.is_open]
+
+    def get_run(self, run_id: int) -> WorkflowRun:
+        if run_id not in self.workflow_runs:
+            raise GitHubError(f"workflow run {run_id} not found")
+        return self.workflow_runs[run_id]
+
+    def failed_job_logs(self, run_id: int, tail_lines: int) -> list[tuple[str, str]]:
+        self.get_run(run_id)
+        return [
+            (job, "\n".join(log.splitlines()[-tail_lines:]))
+            for job, log in self.job_logs.get(run_id, [])
+        ]
 
     # --- writes --------------------------------------------------------------------------
 
@@ -266,6 +293,30 @@ class FakeGitHub:
 
     def mark_ready_for_review(self, n: int) -> None:
         self.prs[n] = replace(self._pr(n), draft=False)
+
+    def convert_to_draft(self, n: int) -> None:
+        self.prs[n] = replace(self._pr(n), draft=True)
+
+    def merge_pr(self, n: int, head_sha: str, method: MergeMethod) -> None:
+        """Like GitHub: 409 when the head moved, 405 when it is not open; closes `Closes #N`."""
+        pr = self._pr(n)
+        if not pr.is_open or pr.draft:
+            raise GitHubError(f"pull request #{n} is not mergeable (HTTP 405)")
+        if pr.head_sha != head_sha:
+            raise GitHubError(f"head of #{n} was modified (HTTP 409)")
+        self.prs[n] = replace(pr, state="closed", merged=True)
+        self.merges.append((n, head_sha, method))
+        for match in _CLOSES.finditer(pr.body):
+            closes = int(match.group(1))
+            if closes in self.issues and self.issues[closes].is_open:
+                self.close(closes, "completed")
+
+    def delete_branch(self, branch: str) -> None:
+        self.deleted_branches.append(branch)
+
+    def rerun_failed_jobs(self, run_id: int) -> None:
+        self.get_run(run_id)
+        self.reruns.append(run_id)
 
     def dispatch(self, workflow: str, ref: str, inputs: dict[str, str]) -> None:
         self.dispatches.append((workflow, dict(inputs)))

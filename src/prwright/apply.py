@@ -39,20 +39,23 @@ from prwright.errors import (
     PrwrightError,
     PublishError,
 )
+from prwright.gates import parse_agent_branch
 from prwright.git import GitRepo
 from prwright.github.port import GitHubPort
 from prwright.labels import LabelChange, desired_issue_labels, diff_labels
-from prwright.markers import BRIEF_MARKER, slice_marker, validation_marker
+from prwright.markers import BRIEF_MARKER, Label, slice_marker, validation_marker
 from prwright.models import Issue
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import (
     KIND_CAPS,
     AddReaction,
     CloseIssue,
+    ConvertToDraft,
     CreateFixSlice,
     CreateSlices,
     Dispatch,
     MarkReady,
+    MergePr,
     Noop,
     OpenPr,
     PostReportComment,
@@ -60,6 +63,7 @@ from prwright.proposals import (
     Proposal,
     ProposalSet,
     PushBranch,
+    RerunFailedJobs,
     SliceSpec,
     UpdatePr,
     UpsertBriefComment,
@@ -335,6 +339,9 @@ class Applier:
             "open_pr": self._open_pr,
             "update_pr": self._update_pr,
             "mark_ready": self._mark_ready,
+            "convert_to_draft": self._convert_to_draft,
+            "merge_pr": self._merge_pr,
+            "rerun_failed_jobs": self._rerun_failed_jobs,
             "add_reaction": self._add_reaction,
             "dispatch": self._dispatch,
             "noop": self._noop,
@@ -445,7 +452,9 @@ class Applier:
         return max(ids, default=None)
 
     def _post_report(self, p: PostReportComment) -> dict[str, Any]:
-        return {"comment_id": self._github.create_comment(p.issue, p.body)}
+        """`mention_owner` adds the one mention the neutralizer would otherwise disarm."""
+        body = f"@{self._ctx.config.repository.owner} {p.body}" if p.mention_owner else p.body
+        return {"comment_id": self._github.create_comment(p.issue, body)}
 
     def _project_labels(self, p: ProjectLabels) -> dict[str, Any]:
         change = project_issue_labels(self._github, self._store, p.issue)
@@ -600,6 +609,48 @@ class Applier:
 
     def _mark_ready(self, p: MarkReady) -> None:
         self._github.mark_ready_for_review(p.pr)
+
+    def _convert_to_draft(self, p: ConvertToDraft) -> None:
+        pr = self._github.get_pr(p.pr)
+        issue = parse_agent_branch(pr.head_branch)
+        if issue is None or pr.head_branch != self._ctx.branch_for(issue) or pr.cross_repo:
+            raise GateRejection(f"convert_to_draft: #{p.pr} is not an agent PR")
+        self._github.convert_to_draft(p.pr)
+
+    def _merge_pr(self, p: MergePr) -> dict[str, Any]:
+        """Re-check every precondition against live data, then merge (R-MERGE-1).
+
+        Only with `ci.auto_merge` on, and only the open, ready, same-repo agent PR of
+        `issue` into the default branch, still at the head CI passed on, labelled
+        ready-for-human and recorded as approved by the reviewer. The branch is deleted
+        afterwards, because an existing agent branch blocks a later publication.
+        """
+        cfg = self._ctx.config
+        branch = self._ctx.branch_for(p.issue)
+        pr = self._github.get_pr(p.pr)
+        loaded = self._store.load(p.issue)
+        last_result = loaded.state.pr.last_result if loaded and loaded.state.pr else None
+        problems = [
+            ("ci.auto_merge is off", not cfg.ci.auto_merge),
+            ("the PR is not open", not pr.is_open),
+            ("the PR is a draft", pr.draft),
+            ("the PR comes from another repository", pr.cross_repo),
+            (f"head branch is not {branch}", pr.head_branch != branch),
+            ("base is not the default branch", pr.base_branch != cfg.repository.default_branch),
+            ("the head moved after CI passed", pr.head_sha != p.head_sha),
+            ("the PR is not labelled ready-for-human", Label.READY_FOR_HUMAN not in pr.labels),
+            ("the reviewer did not approve", last_result != "approved"),
+        ]
+        failed = [text for text, bad in problems if bad]
+        if failed:
+            raise GateRejection(f"merge_pr #{p.pr}: {'; '.join(failed)}")
+        self._github.merge_pr(p.pr, p.head_sha, cfg.ci.merge_method)
+        self._github.delete_branch(branch)
+        return {"merged": p.pr}
+
+    def _rerun_failed_jobs(self, p: RerunFailedJobs) -> None:
+        """Needs `actions: write`, which the dispatch token (GITHUB_TOKEN) has."""
+        self._dispatcher.rerun_failed_jobs(p.run_id)
 
     def _add_reaction(self, p: AddReaction) -> None:
         self._github.add_reaction(p.comment_id, p.content)

@@ -64,10 +64,12 @@ class HaltReason(StrEnum):
     STATE_CORRUPT = "state_corrupt"
     STOPPED_BY_OWNER = "stopped_by_owner"
     INFRA_ERROR = "infra_error"
+    CI_FAILED = "ci_failed"
 
     @property
     def clears_automatically(self) -> bool:
-        return self is HaltReason.PR_NEEDS_HUMAN
+        """Both clear once no draft agent PR remains (README 6.3, 6.8)."""
+        return self in (HaltReason.PR_NEEDS_HUMAN, HaltReason.CI_FAILED)
 
 
 class _Model(BaseModel):
@@ -158,6 +160,7 @@ class BotState(_Model):
     run: RunInfo | None = None
     pr: PrInfo | None = None
     fix_cycles: int = 0
+    ci_fixes: int = 0  # fix rounds started by a failed CI run (README 6.8)
     validation: Validation = Field(default_factory=Validation)
     halted: Halt | None = None
     sanitizer: SanitizerCounts = Field(default_factory=SanitizerCounts)

@@ -25,6 +25,7 @@ from prwright.engines.fake import FakeEngine, FakeStep
 from prwright.gates import PatchGate
 from prwright.git import GitRepo
 from prwright.github.fake import FakeGitHub
+from prwright.models import WorkflowRun
 from prwright.secrets import SecretScanner
 from prwright.state import Role
 from prwright.steps.artifacts import RunArtifacts
@@ -284,3 +285,72 @@ def test_ai_fix_run_and_apply_update_the_existing_pr(h: Harness) -> None:
     assert only(proposals, "update_pr").pr == pr.number
     assert only(proposals, "mark_ready").pr == pr.number
     assert all_of(proposals, "open_pr") == []
+
+
+def _ci_run(h: Harness, pr: Any, *, head_sha: str, conclusion: str = "failure") -> WorkflowRun:
+    run = WorkflowRun(
+        id=77,
+        name="CI",
+        event="pull_request",
+        head_branch=pr.head_branch,
+        head_sha=head_sha,
+        status="completed",
+        conclusion=conclusion,
+        attempt=2,
+        url="https://github.com/owner/repo/actions/runs/77",
+    )
+    h.github.seed_workflow_run(run, logs=[("Check code", "setup\n" * 400 + "FAILED test_hello")])
+    return run
+
+
+def test_ci_fix_run_gives_the_developer_the_failed_job_log(h: Harness) -> None:
+    head = git(h.repo, "rev-parse", "HEAD")
+    pr = h.github.seed_pr(f"agent/issue-{h.issue.number}", head_sha=head, draft=False)
+    run = _ci_run(h, pr, head_sha=head)
+
+    record, engine = h.loop(
+        FakeStep("Fixed the test.", edits=GOOD), FakeStep(APPROVE), pr=pr.number, ci_run=run.id
+    )
+
+    assert (record.result, record.fixes_used, record.target.kind) == ("approved", 1, "fix")
+    assert engine.requests[0].prompt == h.config.prompts.ci_fix
+    request = engine.requests[0].attachments[1].read_text()
+    assert request.startswith("## CI failure\nCI run https://github.com/owner/repo/actions/runs/77")
+    assert "### Check code" in request and "FAILED test_hello" in request
+    assert request.count("setup") < 160  # only the configured tail of the log
+
+
+@pytest.mark.parametrize(
+    ("head_sha", "conclusion", "problem"),
+    [("f" * 40, "failure", "not on the current head"), (None, "success", "did not fail")],
+)
+def test_ci_fix_refuses_a_run_that_does_not_match_the_pr(
+    h: Harness, head_sha: str | None, conclusion: str, problem: str
+) -> None:
+    head = git(h.repo, "rev-parse", "HEAD")
+    pr = h.github.seed_pr(f"agent/issue-{h.issue.number}", head_sha=head, draft=False)
+    run = _ci_run(h, pr, head_sha=head_sha or head, conclusion=conclusion)
+
+    record, engine = h.loop(pr=pr.number, ci_run=run.id)
+
+    assert record.result == "error" and record.reason.startswith("ci_guard: ")
+    assert problem in record.reason
+    assert engine.requests == []
+
+
+def test_a_fix_the_reviewer_does_not_approve_turns_a_ready_pr_into_a_draft(h: Harness) -> None:
+    head = git(h.repo, "rev-parse", "HEAD")
+    pr = h.github.seed_pr(f"agent/issue-{h.issue.number}", head_sha=head, draft=False)
+    request = h.github.seed_comment(pr.number, "/ai-fix say bye")
+    h.loop(
+        FakeStep("Said bye.", edits=BAD),
+        FakeStep("VERDICT: changes\n- [MUST] say hi"),
+        pr=pr.number,
+        request_comment=request.id,
+        max_fixes=1,
+    )
+
+    proposals = h.apply(pr=pr.number)
+
+    assert only(proposals, "convert_to_draft").pr == pr.number
+    assert all_of(proposals, "mark_ready") == []

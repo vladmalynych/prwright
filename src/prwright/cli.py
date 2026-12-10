@@ -35,6 +35,7 @@ from prwright.secrets import SecretScanner
 from prwright.snapshot import SnapshotBuilder
 from prwright.steps.advance import AdvanceStep
 from prwright.steps.brief import BriefStep
+from prwright.steps.ci import CiStep
 from prwright.steps.command import CommandStep
 from prwright.steps.event import EventStep
 from prwright.steps.implement import ImplementApply, ImplementLoop
@@ -124,6 +125,9 @@ class Prwright:
     def cmd_event(self) -> int:
         return self.apply(EventStep(self.ctx).handle(_read_event(self.args.event)))
 
+    def cmd_ci(self) -> int:
+        return self.apply(CiStep(self.ctx).handle(_read_event(self.args.event)))
+
     def cmd_advance(self) -> int:
         return self.apply(AdvanceStep(self.ctx).run(self.args.target))
 
@@ -161,6 +165,7 @@ class Prwright:
             pr=_optional_int(self.args.pr),
             request_comment=_optional_int(self.args.request_comment),
             max_fixes=_optional_int(self.args.max_fixes),
+            ci_run=_optional_int(self.args.ci_run),
         )
         return 0
 
@@ -239,6 +244,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("command", Prwright.cmd_command).add_argument("--event", required=True)
     add("event", Prwright.cmd_event).add_argument("--event", required=True)
+    add("ci", Prwright.cmd_ci).add_argument("--event", required=True)
     add("advance", Prwright.cmd_advance).add_argument("--target", type=int, required=True)
 
     reconcile = add("reconcile", Prwright.cmd_reconcile)
@@ -264,6 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pr", default="")
     p.add_argument("--request-comment", default="")
     p.add_argument("--max-fixes", default="")
+    p.add_argument("--ci-run", default="", help="failed CI run of the PR head to fix")
     p.add_argument("--out", required=True)
     p = add("apply", Prwright.cmd_implement_apply, implement)
     p.add_argument("--in", dest="in_dir", required=True)

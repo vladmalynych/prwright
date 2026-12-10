@@ -42,6 +42,21 @@ class Comment:
 
 
 @dataclass(frozen=True)
+class WorkflowRun:
+    """One GitHub Actions workflow run, as the `ci` step and CI fix rounds need it."""
+
+    id: int
+    name: str
+    event: str
+    head_branch: str
+    head_sha: str
+    status: str
+    conclusion: str | None = None
+    attempt: int = 1
+    url: str = ""
+
+
+@dataclass(frozen=True)
 class PullRequest:
     number: int
     title: str

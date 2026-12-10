@@ -320,3 +320,126 @@ def test_get_comment_returns_none_when_deleted() -> None:
     handler, _ = counting(httpx.Response(200, json=comment_json(5)))
     comment = make_client(handler).get_comment(5)
     assert comment is not None and comment.id == 5
+
+
+# --- CI: runs, logs, merge, draft, branch cleanup (README 6.8) ----------------------------
+
+
+def test_get_run_maps_the_workflow_run() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == f"{BASE}/actions/runs/700"
+        return httpx.Response(
+            200,
+            json={
+                "id": 700,
+                "name": "CI",
+                "event": "pull_request",
+                "head_branch": "agent/issue-5",
+                "head_sha": "a" * 40,
+                "status": "completed",
+                "conclusion": "failure",
+                "run_attempt": 2,
+                "html_url": "https://github.com/octo/planner/actions/runs/700",
+            },
+        )
+
+    run = make_client(handler).get_run(700)
+
+    assert (run.name, run.head_branch, run.conclusion, run.attempt) == (
+        "CI",
+        "agent/issue-5",
+        "failure",
+        2,
+    )
+
+
+def test_failed_job_logs_follow_the_redirect_without_the_token() -> None:
+    seen: list[httpx.Request] = []
+    log = "\n".join(f"2026-12-10T10:00:{i:02d}.1234567Z line {i}" for i in range(50))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        url = str(request.url)
+        if url.startswith(f"{BASE}/actions/runs/700/jobs"):
+            assert request.url.params["filter"] == "latest"
+            return httpx.Response(
+                200,
+                json={
+                    "jobs": [
+                        {"id": 1, "name": "Check code", "conclusion": "failure"},
+                        {"id": 2, "name": "Build", "conclusion": "skipped"},
+                    ]
+                },
+            )
+        if url == f"{BASE}/actions/jobs/1/logs":
+            return httpx.Response(302, headers={"location": "https://logs.example.net/job1"})
+        if url == "https://logs.example.net/job1":
+            return httpx.Response(200, text=log)
+        raise AssertionError(f"unexpected {url}")
+
+    logs = make_client(handler).failed_job_logs(700, tail_lines=3)
+
+    assert logs == [("Check code", "line 47\nline 48\nline 49")]
+    download = seen[-1]
+    assert download.url.host == "logs.example.net"
+    assert "authorization" not in download.headers
+
+
+def test_merge_pr_pins_the_head_and_is_not_retried_after_a_server_error() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(502)
+
+    with pytest.raises(GitHubError):
+        make_client(handler).merge_pr(5, "a" * 40, "squash")
+
+    assert len(calls) == 1
+    assert calls[0].method == "PUT" and str(calls[0].url) == f"{BASE}/pulls/5/merge"
+    assert json.loads(calls[0].content) == {"sha": "a" * 40, "merge_method": "squash"}
+
+
+def test_merge_pr_raises_when_the_head_moved() -> None:
+    client = make_client(
+        lambda _: httpx.Response(409, json={"message": "Head branch was modified"})
+    )
+
+    with pytest.raises(GitHubError, match="Head branch was modified"):
+        client.merge_pr(5, "a" * 40, "squash")
+
+
+@pytest.mark.parametrize("status", [204, 404, 422])
+def test_delete_branch_accepts_a_branch_that_is_already_gone(status: int) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status)
+
+    make_client(handler).delete_branch("agent/issue-5")
+
+    assert seen[0].method == "DELETE"
+    assert str(seen[0].url) == f"{BASE}/git/refs/heads/agent/issue-5"
+
+
+def test_convert_to_draft_uses_graphql_and_rerun_posts() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/pulls/5"):
+            return httpx.Response(200, json={"node_id": "PR_node"})
+        if request.url.path == "/graphql":
+            return httpx.Response(200, json={"data": {}})
+        return httpx.Response(201)
+
+    client = make_client(handler)
+    client.convert_to_draft(5)
+    client.rerun_failed_jobs(700)
+
+    mutation = json.loads(seen[1].content)
+    assert "convertPullRequestToDraft" in mutation["query"]
+    assert mutation["variables"] == {"id": "PR_node"}
+    assert seen[2].method == "POST"
+    assert str(seen[2].url) == f"{BASE}/actions/runs/700/rerun-failed-jobs"

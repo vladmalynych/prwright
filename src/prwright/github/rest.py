@@ -1,4 +1,4 @@
-"""`GitHubPort` over the GitHub REST API, with GraphQL only for draft -> ready (README 7.1).
+"""`GitHubPort` over the GitHub REST API, with GraphQL only for draft <-> ready (README 7.1).
 
 Layout:
 
@@ -8,7 +8,8 @@ Layout:
 - `_ApiSession` owns the `httpx.Client`: retries, error mapping and Link-header pagination.
 - `GitHubRestClient` maps each port method to one endpoint and JSON to `prwright.models`.
 
-By design this module has no merge, auto-merge or review-approval call (R-MERGE-1).
+The only merge call is `merge_pr`, used by the `ci` step with `ci.auto_merge` on; there is
+no auto-merge or review-approval call (R-MERGE-1).
 """
 
 from __future__ import annotations
@@ -26,8 +27,8 @@ from urllib.parse import quote
 import httpx
 
 from prwright.errors import ConfigError, GitHubError
-from prwright.github.port import CloseReason, Reaction
-from prwright.models import Comment, Issue, PullRequest
+from prwright.github.port import CloseReason, MergeMethod, Reaction
+from prwright.models import Comment, Issue, PullRequest, WorkflowRun
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,18 @@ mutation($id: ID!) {
   }
 }
 """
+
+_CONVERT_TO_DRAFT_MUTATION = """
+mutation($id: ID!) {
+  convertPullRequestToDraft(input: {pullRequestId: $id}) {
+    pullRequest { isDraft }
+  }
+}
+"""
+
+FAILED_JOB_CONCLUSIONS = frozenset({"failure", "timed_out"})
+#: GitHub prefixes every job-log line with an ISO timestamp; the developer does not need it.
+_LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 
 JsonObject = dict[str, Any]
 
@@ -182,17 +195,22 @@ class _ApiSession:
         params: Mapping[str, str | int] | None = None,
         accept: Callable[[httpx.Response], bool] | None = None,
         idempotent: bool | None = None,
+        follow_redirects: bool = False,
     ) -> httpx.Response:
         """Send one logical request. Returns 2xx responses and those `accept` allows.
 
         `idempotent` defaults to "anything but POST"; pass True for a POST that GitHub
-        treats as a set operation (labels, reactions, links).
+        treats as a set operation (labels, reactions, links). `follow_redirects` is for
+        downloads that GitHub serves from another host; httpx drops the Authorization
+        header when a redirect leaves the API origin.
         """
         safe = method != "POST" if idempotent is None else idempotent
         for attempt in range(1, self._retry.max_attempts + 1):
             last_attempt = attempt == self._retry.max_attempts
             try:
-                response = self._client.request(method, url, json=json, params=params)
+                response = self._client.request(
+                    method, url, json=json, params=params, follow_redirects=follow_redirects
+                )
             except httpx.TransportError as exc:
                 reason = self._redact(f"{type(exc).__name__}: {exc}")
                 wait = self._retry.delay_for_transport_error(exc, attempt, idempotent=safe)
@@ -327,6 +345,20 @@ def pull_request_from_json(data: JsonObject) -> PullRequest:
     )
 
 
+def workflow_run_from_json(data: JsonObject) -> WorkflowRun:
+    return WorkflowRun(
+        id=int(data["id"]),
+        name=data.get("name") or "",
+        event=data.get("event") or "",
+        head_branch=data.get("head_branch") or "",
+        head_sha=data.get("head_sha") or "",
+        status=data.get("status") or "",
+        conclusion=data.get("conclusion"),
+        attempt=int(data.get("run_attempt") or 1),
+        url=data.get("html_url") or "",
+    )
+
+
 def _issues_only(items: Iterator[JsonObject]) -> list[Issue]:
     """Issue list endpoints may include PRs; those carry a `pull_request` key."""
     return [issue_from_json(item) for item in items if "pull_request" not in item]
@@ -439,6 +471,24 @@ class GitHubRestClient:
         """Open issues of the repository, excluding pull requests (used by reconcile)."""
         return _issues_only(self._api.paginate(self._url("issues"), {"state": "open"}))
 
+    def get_run(self, run_id: int) -> WorkflowRun:
+        return workflow_run_from_json(self._api.get_json(self._url(f"actions/runs/{run_id}")))
+
+    def failed_job_logs(self, run_id: int, tail_lines: int) -> list[tuple[str, str]]:
+        """(job name, last `tail_lines` log lines) of each failed job of the latest attempt."""
+        data = self._api.get_json(
+            self._url(f"actions/runs/{run_id}/jobs"), {"filter": "latest", "per_page": PER_PAGE}
+        )
+        logs = []
+        for job in data.get("jobs") or []:
+            if job.get("conclusion") not in FAILED_JOB_CONCLUSIONS:
+                continue
+            url = self._url(f"actions/jobs/{job['id']}/logs")
+            text = self._api.request("GET", url, follow_redirects=True).text
+            lines = _LOG_TIMESTAMP.sub("", text).splitlines()[-tail_lines:]
+            logs.append((str(job.get("name") or job["id"]), "\n".join(lines)))
+        return logs
+
     # --- writes --------------------------------------------------------------------------
 
     def create_comment(self, n: int, body: str) -> int:
@@ -504,6 +554,27 @@ class GitHubRestClient:
         node_id = self._api.get_json(self._url(f"pulls/{n}"))["node_id"]
         self._graphql(_MARK_READY_MUTATION, {"id": node_id})
 
+    def convert_to_draft(self, n: int) -> None:
+        """REST cannot flip ready -> draft either; GraphQL with the PR's node id."""
+        node_id = self._api.get_json(self._url(f"pulls/{n}"))["node_id"]
+        self._graphql(_CONVERT_TO_DRAFT_MUTATION, {"id": node_id})
+
+    def merge_pr(self, n: int, head_sha: str, method: MergeMethod) -> None:
+        """Merge only if the head is still `head_sha` (GitHub answers 409 otherwise).
+
+        Never retried after a server error: the merge may already have happened.
+        """
+        payload = {"sha": head_sha, "merge_method": method}
+        self._api.request("PUT", self._url(f"pulls/{n}/merge"), json=payload, idempotent=False)
+
+    def delete_branch(self, branch: str) -> None:
+        """A branch that is already gone (404, or 422 "Reference does not exist") is fine."""
+        url = self._url(f"git/refs/heads/{quote(branch, safe='/')}")
+        self._api.request("DELETE", url, accept=lambda r: r.status_code in (404, 422))
+
+    def rerun_failed_jobs(self, run_id: int) -> None:
+        self._api.request("POST", self._url(f"actions/runs/{run_id}/rerun-failed-jobs"))
+
     def dispatch(self, workflow: str, ref: str, inputs: dict[str, str]) -> None:
         url = self._url(f"actions/workflows/{quote(workflow, safe='')}/dispatches")
         self._api.request("POST", url, json={"ref": ref, "inputs": inputs})
@@ -514,7 +585,7 @@ class GitHubRestClient:
         return f"{self._repo_path}/{suffix}"
 
     def _graphql(self, query: str, variables: JsonObject) -> JsonObject:
-        """Only used for `markPullRequestReadyForReview`, which is safe to repeat."""
+        """Only used to flip a PR between draft and ready, which is safe to repeat."""
         payload = {"query": query, "variables": variables}
         response = self._api.request("POST", self._graphql_url, json=payload, idempotent=True)
         body = cast(JsonObject, response.json())
