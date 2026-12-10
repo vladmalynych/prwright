@@ -1,10 +1,11 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "prwright"
-version = "0.1.0"
+# From the git tag (hatch-vcs); the release workflow sets it for the build.
+dynamic = ["version"]
 description = "Turns owner approvals into tested pull requests"
 readme = "README.md"
 license = "MIT"
@@ -20,6 +21,13 @@ dev = ["pytest>=8", "ruff==0.17.6", "mypy", "types-PyYAML", "pre-commit"]
 
 [project.scripts]
 prwright = "prwright.cli:main"
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0"
+
+[tool.hatch.version.raw-options]
+local_scheme = "no-local-version"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/prwright"]

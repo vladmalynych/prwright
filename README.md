@@ -1824,7 +1824,7 @@ The prompts MUST drop the stale wording about "a smaller model" in `advisor.md`.
 - **Name:** `prwright` (a "wright" of pull requests, in the style of playwright). On 2026-12-02 PyPI returned 404 for `prwright` and a GitHub repository-name search found no repo named `prwright`. Reserve the PyPI name and the GitHub repo early ([PyPI JSON API](https://pypi.org/pypi/prwright/json)).
 - **Distribution:**
   - A composite action `action.yml` runs `setup-uv` and then `uvx prwright@<ver> <step>`, optionally installing a pinned `@opencode/cli` with its SHA-512 integrity checked.
-  - Releases are tagged `vX.Y.Z` with a moving `v1` tag, and published to PyPI by trusted publishing (OIDC).
+  - **[Current]** Every merge to `master` that changes the package is released by `.github/workflows/release.yml`: the next `vX.Y.Z` is a patch bump of the highest tag (run the workflow by hand for a minor or major bump), action-gh-release publishes it with GitHub's generated notes, the version comes from the tag through hatch-vcs, and the wheel and sdist are attached to the GitHub release. Publishing to PyPI by trusted publishing (OIDC) remains a design goal.
   - The config `schema_version` and the proposal and state schemas are public API under SemVer.
 - **License:** MIT (matching OpenCode and the vendored `ponytail` skills) or Apache-2.0 (adds a patent grant). The default recommendation is MIT. This remains open question Q-15.
 - **Shipped examples:** `examples/.github/prwright.yml`, the six workflows, `examples/.opencode/agents/*.md` and the intake skill. The docs include a config reference generated from the schema and a security model page.
