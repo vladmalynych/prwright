@@ -12,10 +12,13 @@ The engine owns four concerns, each in its own small unit:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
 import shutil
 import tempfile
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -172,12 +175,16 @@ class OpenCodeCliEngine:
         )
         os.close(fd)  # the runner tees the raw stream into this file
         raw_log_path = Path(name)
-        parser = OpenCodeEventParser()
+        parser = OpenCodeEventParser(workdir=str(request.workdir.resolve()))
+        model = request.model or agent_model(request.workdir, request.agent_id)
+        label = f"{request.title} · {short_model(model)}" if model else request.title
+        log.info("start %s (agent %s, model %s)", label, request.agent_id, model or "unknown")
+        started = time.monotonic()
 
         def on_line(line: str) -> None:
             live = parser.feed(line)
             if live is not None:
-                log.info("%s", live)
+                log.info("[%s] %s", label, live)
 
         runtime_dir = Path(tempfile.mkdtemp(prefix="prwright-opencode-"))
         try:
@@ -199,6 +206,14 @@ class OpenCodeCliEngine:
 
         parsed = parser.summary()
         status = map_status(outcome.exit_code, outcome.timed_out, parsed)
+        log.info(
+            "end %s: %s after %s, %d steps, %d tool calls",
+            label,
+            status,
+            _duration(time.monotonic() - started),
+            parsed.steps,
+            parsed.tool_calls,
+        )
         if status not in ("ok", "incomplete"):
             self._log_failure(outcome.exit_code, parsed)
         error = parsed.error or ("timed out" if outcome.timed_out else "")
@@ -235,6 +250,46 @@ class OpenCodeCliEngine:
         log.error("::error::OpenCode exited with rc %d", exit_code)
         for line in parsed.tail:
             log.error("%s", line)
+
+
+_FRONTMATTER_MODEL = re.compile(r"^model:\s*[\"']?([^\s\"'#]+)", re.MULTILINE)
+
+
+def agent_model(workdir: Path, agent_id: str) -> str | None:
+    """The model an OpenCode agent runs on when prwright.yml sets none, for log lines.
+
+    Looks at the agent file's frontmatter, then at `agent.<id>.model` in opencode.json.
+    Best effort: returns None when neither names one.
+    """
+    for rel in (f".opencode/agents/{agent_id}.md", f".opencode/agent/{agent_id}.md"):
+        path = workdir / rel
+        if path.is_file():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            front = text.split("---", 2)[1] if text.startswith("---") else ""
+            if match := _FRONTMATTER_MODEL.search(front):
+                return match.group(1)
+    for rel in ("opencode.json", ".opencode/opencode.json"):
+        path = workdir / rel
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        agents = data.get("agent") if isinstance(data, dict) else None
+        agent = agents.get(agent_id) if isinstance(agents, dict) else None
+        model = agent.get("model") if isinstance(agent, dict) else None
+        if isinstance(model, str) and model:
+            return model
+    return None
+
+
+def short_model(model: str) -> str:
+    """`litellm/chatgpt-6.2-sol#high` -> `chatgpt-6.2-sol`."""
+    return model.rsplit("/", 1)[-1].split("#", 1)[0]
+
+
+def _duration(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    return f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"
 
 
 def map_status(exit_code: int, timed_out: bool, parsed: ParsedRun) -> AgentStatus:

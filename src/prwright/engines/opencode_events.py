@@ -76,7 +76,9 @@ class OpenCodeEventParser:
     progress events and carry nothing the summary needs (step 6).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, workdir: str | None = None) -> None:
+        # Paths under the workdir are shown relative to it in live log lines.
+        self._workdir = workdir.rstrip("/") if workdir else None
         self._session_id: str | None = None
         self._error: str | None = None
         self._final: dict[str, Any] | None = None
@@ -168,6 +170,9 @@ class OpenCodeEventParser:
         state = _as_dict(part.get("state"))
         inputs = _as_dict(state.get("input"))
         detail = next((str(inputs[k]) for k in _INPUT_KEYS if inputs.get(k)), "")
+        if self._workdir:
+            detail = detail.removeprefix(f"cd {self._workdir} && ")
+            detail = detail.replace(f"{self._workdir}/", "")
         line = f"{tool} {detail}".strip().replace("\n", " ")[:LOG_LINE_MAX_CHARS]
         if state.get("status") == "error":
             line += " (error)"
