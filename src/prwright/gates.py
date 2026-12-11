@@ -1,4 +1,4 @@
-"""Patch gates and push guard (README 6.5 "Gates", 8.4, threats T6/T7, R-PUSH-1, R7).
+"""Patch gates and push guard (SPEC 6.5 "Gates", 8.4, threats T6/T7, R-PUSH-1, R7).
 
 `PatchGate.inspect` looks at `agent.patch` with git itself, against a real
 repository whose HEAD is the commit the patch was made from:
@@ -44,7 +44,7 @@ def _glob_regex(pattern: str) -> re.Pattern[str]:
     `**/` matches zero or more directories, a trailing `/**` everything below,
     `*` and `?` stay inside one path segment, `[...]` is a character class.
     Patterns are anchored, so `conftest.py` means the root file only and
-    `**/conftest.py` means any depth (README 8.4).
+    `**/conftest.py` means any depth (SPEC 8.4).
     """
     out: list[str] = []
     i = 0
@@ -86,7 +86,7 @@ def matches_any(path: str, patterns: Iterable[str]) -> bool:
 
 
 def path_shape_problem(path: str) -> str | None:
-    """Return why a path has a forbidden shape (README 8.4 item 1), or None."""
+    """Return why a path has a forbidden shape (SPEC 8.4 item 1), or None."""
     if not path:
         return "empty path"
     if path.startswith("/"):
@@ -122,7 +122,7 @@ class GateReport:
 
     @property
     def rejected(self) -> bool:
-        """Protected path or shape violation: publish no code (README 6.5)."""
+        """Protected path or shape violation: publish no code (SPEC 6.5)."""
         return bool(self.protected_hits or self.shape_violations)
 
     @property
@@ -200,7 +200,7 @@ def _parse_numstat_z(raw: bytes) -> list[_NumstatEntry]:
 
 
 class PatchGate:
-    """Patch shape, protected paths, structured files, deps and size caps (README 6.5, 8.4)."""
+    """Patch shape, protected paths, structured files, deps and size caps (SPEC 6.5, 8.4)."""
 
     def __init__(
         self,
@@ -349,7 +349,7 @@ class PatchGate:
         allowed_keys: Sequence[str],
         findings: _Findings,
     ) -> None:
-        """README 8.4 item 3: only the allowed keys may differ; they mean a deps change."""
+        """SPEC 8.4 item 3: only the allowed keys may differ; they mean a deps change."""
         old = _load_toml(git.output("show", f"HEAD:{path}"))
         new = _load_toml(staged.output("show", f":{path}"))
         if old is None or new is None:

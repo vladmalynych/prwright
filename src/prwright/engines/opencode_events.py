@@ -1,4 +1,4 @@
-"""Tolerant parser for the NDJSON stream of `opencode run --format json` (README 3.7, R-ENG-2).
+"""Tolerant parser for the NDJSON stream of `opencode run --format json` (SPEC 3.7, R-ENG-2).
 
 The parser is pure: it never touches the filesystem or a process. The engine feeds it
 one stdout line at a time and asks for a `ParsedRun` summary once the process exits.

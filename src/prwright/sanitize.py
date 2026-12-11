@@ -1,7 +1,7 @@
-"""Input sanitizer: untrusted GitHub text -> agent context (README 8.5).
+"""Input sanitizer: untrusted GitHub text -> agent context (SPEC 8.5).
 
 The pipeline follows the spec's numbered steps exactly. `strip_invisible` (step 6)
-is also used by the output neutralizer (README 8.6 d).
+is also used by the output neutralizer (SPEC 8.6 d).
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _is_invisible(char: str) -> bool:
 
 
 def strip_invisible(text: str) -> tuple[str, int]:
-    """Delete the characters of README 8.5 step 6. Returns the text and the removal count."""
+    """Delete the characters of SPEC 8.5 step 6. Returns the text and the removal count."""
     text, ansi = _ANSI.subn("", text)
     kept = [char for char in text if not _is_invisible(char)]
     return "".join(kept), ansi + len(text) - len(kept)
@@ -61,7 +61,7 @@ def truncate_utf8(text: str, max_bytes: int, marker: str = TRUNCATION_MARKER) ->
 
 
 class Sanitizer:
-    """Runs the README 8.5 pipeline and keeps running counts for `state.sanitizer`."""
+    """Runs the SPEC 8.5 pipeline and keeps running counts for `state.sanitizer`."""
 
     def __init__(self, cfg: SanitizerConfig, owner: str) -> None:
         self._cfg = cfg

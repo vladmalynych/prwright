@@ -1,4 +1,4 @@
-"""`command`: owner commands in issue and PR comments (README 5.15).
+"""`command`: owner commands in issue and PR comments (SPEC 5.15).
 
 The step only reads; it returns proposals for the Applier. Every check of R-AUTH-1
 is repeated here in Python, because the workflow `if:` is only a cheap prefilter.
@@ -46,7 +46,7 @@ class ParsedCommand:
 
 
 def parse_command(body: str) -> ParsedCommand | None:
-    """Parse the first line with the exact grammar of README 5.15; None if it is no command."""
+    """Parse the first line with the exact grammar of SPEC 5.15; None if it is no command."""
     first, _, remaining = body.partition("\n")
     first = first.rstrip("\r").strip()
     match = COMMAND.match(first)
@@ -127,7 +127,7 @@ class CommandStep:
     def _implement(
         self, out: ProposalSet, comment_id: int, number: int, is_pr: bool, cmd: ParsedCommand
     ) -> None:
-        """Record approval on the parent or single, then advance or brief (README 5.15)."""
+        """Record approval on the parent or single, then advance or brief (SPEC 5.15)."""
         if is_pr or cmd.args:
             self._reject(out, comment_id, number, HELP)
             return
@@ -179,7 +179,7 @@ class CommandStep:
         )
 
     def _approval_target(self, number: int) -> tuple[int, BotState | None]:
-        """A slice has no own approval: act on its parent instead (README 4.3)."""
+        """A slice has no own approval: act on its parent instead (SPEC 4.3)."""
         loaded = self._ctx.store.load(number)
         state = loaded.state if loaded else None
         if state is None or state.role in (Role.SLICE, Role.FIX):
@@ -192,7 +192,7 @@ class CommandStep:
     def _fix(
         self, out: ProposalSet, comment_id: int, number: int, is_pr: bool, cmd: ParsedCommand
     ) -> None:
-        """`/ai-fix [request]` on an open agent PR dispatches implement (README 5.15)."""
+        """`/ai-fix [request]` on an open agent PR dispatches implement (SPEC 5.15)."""
         issue = self._agent_pr_issue(number) if is_pr else None
         if issue is None:
             self._reject(out, comment_id, number, HELP)
@@ -236,7 +236,7 @@ class CommandStep:
     def _replan(
         self, out: ProposalSet, comment_id: int, number: int, is_pr: bool, cmd: ParsedCommand
     ) -> None:
-        """`/ai-replan [note]` dispatches the brief with the owner's note (README 5.15)."""
+        """`/ai-replan [note]` dispatches the brief with the owner's note (SPEC 5.15)."""
         if is_pr:
             self._reject(out, comment_id, number, HELP)
             return
@@ -255,7 +255,7 @@ class CommandStep:
         *,
         eyes: bool = True,
     ) -> None:
-        """eyes → dispatch → rocket once the dispatch succeeded (README 5.15)."""
+        """eyes → dispatch → rocket once the dispatch succeeded (SPEC 5.15)."""
         if eyes:
             out.add(AddReaction(id=out.next_id(), comment_id=comment_id, content="eyes"))
         dispatch = out.add(Dispatch(id=out.next_id(), workflow=workflow, inputs=inputs))

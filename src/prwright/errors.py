@@ -1,4 +1,4 @@
-"""Exception hierarchy. Each error maps to a CLI exit code (README 3.4)."""
+"""Exception hierarchy. Each error maps to a CLI exit code (SPEC 3.4)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class ConfigError(PrwrightError):
 
 
 class ContractViolation(PrwrightError):
-    """An agent output does not match its text contract (README 5.3-5.8)."""
+    """An agent output does not match its text contract (SPEC 5.3-5.8)."""
 
     exit_code = 3
 
@@ -48,6 +48,6 @@ class StateCorrupt(PrwrightError):
 class PublishError(PrwrightError):
     """Publishing cannot succeed as proposed: the patch no longer applies, or the
     branch moved under the push lease. Never retried; the target halts with
-    `publish_failed` (README 6.5)."""
+    `publish_failed` (SPEC 6.5)."""
 
     exit_code = 5

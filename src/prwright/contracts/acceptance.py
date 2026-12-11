@@ -1,4 +1,4 @@
-"""Acceptance agent contract (README 5.8, V-ACC-1..3).
+"""Acceptance agent contract (SPEC 5.8, V-ACC-1..3).
 
 V-ACC-4 (one repair re-prompt, then `contract_violation`) is the caller's job: this
 module only raises `ContractViolation`.

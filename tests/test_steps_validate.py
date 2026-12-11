@@ -1,4 +1,4 @@
-"""ValidateStep run/apply (README 5.8, 6.6)."""
+"""ValidateStep run/apply (SPEC 5.8, 6.6)."""
 
 from __future__ import annotations
 

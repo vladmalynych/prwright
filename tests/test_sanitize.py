@@ -1,4 +1,4 @@
-"""Input sanitizer (README 8.5), including the R17 injection corpus."""
+"""Input sanitizer (SPEC 8.5), including the R17 injection corpus."""
 
 from __future__ import annotations
 

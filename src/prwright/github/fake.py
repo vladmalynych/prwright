@@ -1,4 +1,4 @@
-"""In-memory `GitHubPort` for tests (README 3.5).
+"""In-memory `GitHubPort` for tests (SPEC 3.5).
 
 `FakeGitHub` behaves like the REST adapter where tests can observe it: issues and PRs share
 one number sequence, sub-issue and dependency links take numeric ids, re-adding a link is

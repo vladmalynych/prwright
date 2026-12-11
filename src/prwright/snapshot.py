@@ -1,4 +1,4 @@
-"""A frozen, read-only view of everything advance needs to decide (README 3.2, 6.3)."""
+"""A frozen, read-only view of everything advance needs to decide (SPEC 3.2, 6.3)."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ class SnapshotBuilder:
         )
 
     def kill_switch_on(self) -> bool:
-        """True only while the bot is explicitly enabled; unset means off (README 8.10)."""
+        """True only while the bot is explicitly enabled; unset means off (SPEC 8.10)."""
         return os.environ.get(self._config.security.kill_switch_var, "").lower() == "true"
 
     def _open_pr(self, issue: int) -> PullRequest | None:
@@ -84,7 +84,7 @@ class SnapshotBuilder:
 
     def _slice_facts(self, issue: Issue) -> SliceFacts:
         loaded = self._store.load(issue.number)
-        # Re-read every blocker rather than trusting the summary counts (README 6.3).
+        # Re-read every blocker rather than trusting the summary counts (SPEC 6.3).
         blockers = [
             self._github.get_issue(b.number) for b in self._github.list_blocked_by(issue.number)
         ]

@@ -1,6 +1,6 @@
 name: agent-ci
 # After CI finishes on an agent PR: merge it when green (ci.auto_merge), or re-run / fix it
-# when red (README 6.8). List the workflow named by `ci.workflow` in .github/prwright.yml.
+# when red (SPEC 6.8). List the workflow named by `ci.workflow` in .github/prwright.yml.
 on:
   workflow_run:
     workflows: [CI]

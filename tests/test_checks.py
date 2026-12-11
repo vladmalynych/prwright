@@ -1,4 +1,4 @@
-"""CheckRunner: order, env filtering (R25), feedback tail, rerun on tree change (README 6.4)."""
+"""CheckRunner: order, env filtering (R25), feedback tail, rerun on tree change (SPEC 6.4)."""
 
 from __future__ import annotations
 

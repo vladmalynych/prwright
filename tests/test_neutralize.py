@@ -1,4 +1,4 @@
-"""Output neutralizer (README 8.6)."""
+"""Output neutralizer (SPEC 8.6)."""
 
 from __future__ import annotations
 

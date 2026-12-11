@@ -1,4 +1,4 @@
-"""Output neutralizer: model text -> GitHub (README 8.6).
+"""Output neutralizer: model text -> GitHub (SPEC 8.6).
 
 Every piece of agent text the bot posts (brief, slice bodies, reports, follow-ups,
 acceptance evidence) goes through `OutputNeutralizer.neutralize`; reports go
@@ -31,7 +31,7 @@ _TRAILING_PUNCTUATION = ".,;:!?"
 
 
 class OutputNeutralizer:
-    """Applies README 8.6 (a)-(f) to model text before it is posted."""
+    """Applies SPEC 8.6 (a)-(f) to model text before it is posted."""
 
     def __init__(
         self,

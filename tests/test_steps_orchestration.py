@@ -1,6 +1,6 @@
 """End-to-end orchestration over FakeGitHub: command → advance → event → reconcile.
 
-Covers R4, R10, R12 and R16 (README 12.2) through the real Applier.
+Covers R4, R10, R12 and R16 (SPEC 12.2) through the real Applier.
 """
 
 from __future__ import annotations

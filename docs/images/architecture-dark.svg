@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 384" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-dark-title architecture-dark-desc" id="architecture-dark-root">
+        <title id="architecture-dark-title">prwright: work job and apply job</title>
+        <desc id="architecture-dark-desc">Architecture showing the token-less work job running the OpenCode agent with LiteLLM as its only egress, handing an untrusted artifact to the apply job, where the Applier is the only component that writes to GitHub.</desc>
+        <defs>
+      <style>#architecture-dark-root { font-family: 'Geist', system-ui, sans-serif; color: #f5f5f5; }
+      #architecture-dark-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#architecture-dark-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="architecture-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+          <marker id="architecture-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+          <marker id="architecture-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#2d3142"/>
+        <rect x="164" y="64" width="320" height="136" rx="8" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+        <rect x="176" y="68" width="156" height="12" rx="2" fill="#2d3142"/>
+        <text x="254" y="77" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">WORK JOB · READ-ONLY TOKEN</text>
+        <rect x="632" y="64" width="160" height="136" rx="8" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+        <rect x="644" y="68" width="128" height="12" rx="2" fill="#2d3142"/>
+        <text x="708" y="77" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">APPLY JOB · APP TOKEN</text>
+        <path d="M 136,140 H 180" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+        <path d="M 292,140 H 344" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+        <path d="M 472,140 H 508" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+        <path d="M 604,140 H 648" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+        <path d="M 776,140 H 816" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#architecture-dark-arrow-link)"/>
+        <path d="M 408,168 V 248" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#architecture-dark-arrow-link)"/>
+        <line x1="408" y1="112" x2="408" y2="68" stroke="#bfc0c0" stroke-width="1.2" stroke-dasharray="3,3"/>
+        <line x1="400" y1="66" x2="416" y2="66" stroke="#bfc0c0" stroke-width="2"/>
+        <rect x="295" y="120" width="46" height="12" rx="2" fill="#2d3142"/>
+        <text x="318" y="129" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PROMPT</text>
+        <rect x="420" y="216" width="72" height="12" rx="2" fill="#2d3142"/>
+        <text x="456" y="225" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ONLY EGRESS</text>
+        <rect x="419" y="82" width="94" height="12" rx="2" fill="#2d3142"/>
+        <text x="466" y="91" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO GITHUB TOKEN</text>
+        <rect x="24" y="112" width="112" height="56" rx="6" fill="#2d3142"/>
+        <rect x="24" y="112" width="112" height="56" rx="6" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.3"/>
+        <text x="80" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GitHub</text>
+        <text x="80" y="153" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">events · issues</text>
+        <rect x="180" y="112" width="112" height="56" rx="6" fill="#2d3142"/>
+        <rect x="180" y="112" width="112" height="56" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="236" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">prwright run</text>
+        <text x="236" y="153" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sanitize · checks</text>
+        <rect x="344" y="112" width="128" height="56" rx="6" fill="#2d3142"/>
+        <rect x="344" y="112" width="128" height="56" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="408" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OpenCode agent</text>
+        <text x="408" y="153" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">env -i · sandbox</text>
+        <rect x="508" y="112" width="96" height="56" rx="6" fill="#2d3142"/>
+        <rect x="508" y="112" width="96" height="56" rx="6" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1" fill-opacity="0.05"/>
+        <text x="556" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Artifact</text>
+        <text x="556" y="153" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">untrusted</text>
+        <rect x="648" y="112" width="128" height="56" rx="6" fill="#2d3142"/>
+        <rect x="648" y="112" width="128" height="56" rx="6" fill="#f08a59" stroke="#f08a59" stroke-width="1" fill-opacity="0.10"/>
+        <text x="712" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Applier</text>
+        <text x="712" y="153" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">re-validate · caps</text>
+        <rect x="816" y="112" width="120" height="56" rx="6" fill="#2d3142"/>
+        <rect x="816" y="112" width="120" height="56" rx="6" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.3"/>
+        <text x="876" y="138" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GitHub REST</text>
+        <text x="876" y="153" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">agent/* · comments</text>
+        <rect x="344" y="248" width="128" height="56" rx="6" fill="#2d3142"/>
+        <rect x="344" y="248" width="128" height="56" rx="6" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.3"/>
+        <text x="408" y="274" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">LiteLLM</text>
+        <text x="408" y="289" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">budget-capped key</text>
+        <line x1="24" y1="336" x2="936" y2="336" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.1"/>
+        <text x="24" y="356" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="96" y="348" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.3"/>
+        <text x="120" y="357" fill="#bfc0c0" font-size="9" font-family="'Geist', system-ui, sans-serif">External system</text>
+        <rect x="229" y="348" width="16" height="12" rx="2" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+        <text x="253" y="357" fill="#bfc0c0" font-size="9" font-family="'Geist', system-ui, sans-serif">prwright or agent</text>
+        <rect x="373" y="348" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1" fill-opacity="0.05"/>
+        <text x="397" y="357" fill="#bfc0c0" font-size="9" font-family="'Geist', system-ui, sans-serif">Hand-off</text>
+        <rect x="468" y="348" width="16" height="12" rx="2" fill="#f08a59" stroke="#f08a59" stroke-width="1" fill-opacity="0.10"/>
+        <text x="492" y="357" fill="#bfc0c0" font-size="9" font-family="'Geist', system-ui, sans-serif">Only writer</text>
+        <line x1="579" y1="354" x2="603" y2="354" stroke="#739fdf" stroke-width="1.2" marker-end="url(#architecture-dark-arrow-link)"/>
+        <text x="611" y="357" fill="#bfc0c0" font-size="9" font-family="'Geist', system-ui, sans-serif">API call</text>
+        <line x1="682" y1="354" x2="706" y2="354" stroke="#bfc0c0" stroke-width="1.2" stroke-dasharray="3,3"/>
+        <line x1="708" y1="348" x2="708" y2="360" stroke="#bfc0c0" stroke-width="2"/>
+        <text x="718" y="357" fill="#bfc0c0" font-size="9" font-family="'Geist', system-ui, sans-serif">Blocked</text>
+
+      </svg>

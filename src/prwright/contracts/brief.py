@@ -1,4 +1,4 @@
-"""Enhancer output contract: the implementation brief (README 5.3, V-BRIEF-1..7).
+"""Enhancer output contract: the implementation brief (SPEC 5.3, V-BRIEF-1..7).
 
 `parse_brief` validates the raw agent text and returns a `Brief`. The secret scan
 (V-BRIEF-4) is not done here: the caller runs `prwright.secrets.SecretScanner` on the
@@ -43,7 +43,7 @@ class Brief:
     """A validated enhancer output.
 
     `body` is the agent text as received (line 2 is the agent's own marker);
-    `posted_body()` gives the form the Applier posts (README 5.3, "Posted form").
+    `posted_body()` gives the form the Applier posts (SPEC 5.3, "Posted form").
     """
 
     status: BriefStatus

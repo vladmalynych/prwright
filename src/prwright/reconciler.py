@@ -1,4 +1,4 @@
-"""The pure decision function behind `advance` (README 3.5, 6.3).
+"""The pure decision function behind `advance` (SPEC 3.5, 6.3).
 
 `Reconciler.plan` reads a frozen snapshot and returns the single next `Step`.
 It performs no I/O, so every orchestration decision is unit-testable (goal G3).
@@ -65,7 +65,7 @@ class Reconciler:
 
     @staticmethod
     def halt_clears(snap: IssueSnapshot) -> bool:
-        """A `pr_needs_human` halt clears once no draft agent PR remains (README 6.3)."""
+        """A `pr_needs_human` halt clears once no draft agent PR remains (SPEC 6.3)."""
         halt = snap.state.halted
         if halt is None or not halt.auto_clear:
             return False

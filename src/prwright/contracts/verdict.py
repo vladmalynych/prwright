@@ -1,4 +1,4 @@
-"""Reviewer verdict contract (README 5.7, V-REV-1..4)."""
+"""Reviewer verdict contract (SPEC 5.7, V-REV-1..4)."""
 
 from __future__ import annotations
 

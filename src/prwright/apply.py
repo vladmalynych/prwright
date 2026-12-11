@@ -1,4 +1,4 @@
-"""The Applier: the single writer that executes a `ProposalSet` (README 3.6, 5.12).
+"""The Applier: the single writer that executes a `ProposalSet` (SPEC 3.6, 5.12).
 
 Steps never write to GitHub; they emit proposals. The Applier
 
@@ -90,7 +90,7 @@ from prwright.status import StatusStore
 
 log = logging.getLogger("prwright.apply")
 
-#: The only workflows a proposal may dispatch (README 7.4).
+#: The only workflows a proposal may dispatch (SPEC 7.4).
 DISPATCHABLE_WORKFLOWS: frozenset[str] = frozenset(
     {"agent-brief.yml", "agent-advance.yml", "agent-implement.yml", "agent-validate.yml"}
 )
@@ -184,7 +184,7 @@ class ProposalValidator:
 
 
 class TextGate:
-    """Neutralizes and scans every agent-derived text field (R-APPLY-3, README 8.6, 8.7)."""
+    """Neutralizes and scans every agent-derived text field (R-APPLY-3, SPEC 8.6, 8.7)."""
 
     def __init__(self, neutralizer: OutputNeutralizer, scanner: SecretScanner) -> None:
         self._neutralizer = neutralizer
@@ -223,7 +223,7 @@ class TextGate:
         return safe
 
     def brief(self, body: str, where: str) -> str:
-        """Keep line 1 (`STATUS: ...`) and line 2 (the marker) byte-for-byte (README 5.3)."""
+        """Keep line 1 (`STATUS: ...`) and line 2 (the marker) byte-for-byte (SPEC 5.3)."""
         lines = body.split("\n", 2)
         if len(lines) >= 2 and lines[0].startswith("STATUS:"):
             header = "\n".join(lines[:2])
@@ -291,7 +291,7 @@ def apply_labels(
 
 
 def project_issue_labels(github: GitHubPort, store: StatusStore, issue: int) -> LabelChange:
-    """Project an issue's state onto its bot-owned labels (README 4.5).
+    """Project an issue's state onto its bot-owned labels (SPEC 4.5).
 
     An issue without a status comment is not managed and keeps its labels.
     """
@@ -318,7 +318,7 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
 
 class Applier:
-    """Executes a validated `ProposalSet` as the App (README 3.6)."""
+    """Executes a validated `ProposalSet` as the App (SPEC 3.6)."""
 
     def __init__(
         self,
@@ -402,7 +402,7 @@ class Applier:
     # --- state helpers --------------------------------------------------------------------
 
     def _default_state(self, issue: int) -> BotState:
-        """The state of an issue that has no status comment yet (README 6.1)."""
+        """The state of an issue that has no status comment yet (SPEC 6.1)."""
         parent = self._github.get_parent(issue)
         if parent is None:
             return BotState(issue=issue, role=Role.SINGLE)
@@ -421,7 +421,7 @@ class Applier:
     # --- handlers -------------------------------------------------------------------------
 
     def _upsert_status(self, p: UpsertStatusComment) -> dict[str, Any]:
-        """Deep-merge `state_patch` into the state, re-validate and save (README 4.2)."""
+        """Deep-merge `state_patch` into the state, re-validate and save (SPEC 4.2)."""
         state, revision = self._load(p.issue)
         patch = dict(p.state_patch)
         phase = patch.pop("phase", None)
@@ -478,7 +478,7 @@ class Applier:
         return {"added": sorted(change.add), "removed": sorted(change.remove)}
 
     def _create_slices(self, p: CreateSlices) -> dict[str, Any]:
-        """Create only the missing slices, found by marker, and link them (README 5.5, R22)."""
+        """Create only the missing slices, found by marker, and link them (SPEC 5.5, R22)."""
         parent = self._github.get_issue(p.parent)
         total = len(p.slices)
         existing: dict[int, Issue] = {}
@@ -517,7 +517,7 @@ class Applier:
         return {"slices": [r.issue for r in refs]}
 
     def _create_fix_slice(self, p: CreateFixSlice) -> dict[str, Any]:
-        """Create a `[fix r]` slice blocked by the parent's last slice (README 5.5, 6.6)."""
+        """Create a `[fix r]` slice blocked by the parent's last slice (SPEC 5.5, 6.6)."""
         marker = validation_marker(p.round)
         subs = self._github.list_sub_issues(p.parent)
         issue = next((s for s in subs if marker in s.body), None)
@@ -665,7 +665,7 @@ class Applier:
         self._github.mark_ready_for_review(p.pr)
 
     def _tick_criteria(self, p: TickCriteria) -> dict[str, Any]:
-        """Tick proved criteria on the brief and on the issue (README 5.3).
+        """Tick proved criteria on the brief and on the issue (SPEC 5.3).
 
         A brief `AC-n` also ticks the issue criteria its `(issue n, m)` suffix names. Only
         `[ ]` -> `[x]` may change: any other difference in the owner's text is refused.

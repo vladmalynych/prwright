@@ -1,4 +1,4 @@
-"""Process runner (README 3.2 "Process runner", 3.7 timeout behaviour).
+"""Process runner (SPEC 3.2 "Process runner", 3.7 timeout behaviour).
 
 Every external program the bot starts (OpenCode, check commands, setup commands)
 goes through `ProcessRunner`. It enforces four rules:
@@ -96,7 +96,7 @@ class ProcessRunner:
         """Run `argv` to completion or until `timeout`, teeing output to `log_path`.
 
         Raises `InfraError` when the program cannot be started at all; the
-        engine maps that to `infra_error` (README 3.7, R-ENG-3).
+        engine maps that to `infra_error` (SPEC 3.7, R-ENG-3).
         """
         log_path.parent.mkdir(parents=True, exist_ok=True)
         started = time.monotonic()

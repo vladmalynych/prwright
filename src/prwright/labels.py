@@ -1,4 +1,4 @@
-"""Labels as a projection of state (README 4.5, 5.14).
+"""Labels as a projection of state (SPEC 4.5, 5.14).
 
 One function decides the bot-owned labels. The caller applies the difference
 label by label, so labels outside the bot's namespace are never touched.

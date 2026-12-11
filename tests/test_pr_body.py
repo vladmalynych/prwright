@@ -1,4 +1,4 @@
-"""PrBodyBuilder renders the PR body of README 5.10."""
+"""PrBodyBuilder renders the PR body of SPEC 5.10."""
 
 from __future__ import annotations
 

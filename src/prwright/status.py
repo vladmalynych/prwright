@@ -1,4 +1,4 @@
-"""Reading and writing the bot's status comment (README 4.2, R-STATE-1..4)."""
+"""Reading and writing the bot's status comment (SPEC 4.2, R-STATE-1..4)."""
 
 from __future__ import annotations
 

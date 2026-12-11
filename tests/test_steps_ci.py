@@ -1,4 +1,4 @@
-"""`ci` step (README 6.8): merge on green, re-run, fix rounds, hand-off, all via the Applier."""
+"""`ci` step (SPEC 6.8): merge on green, re-run, fix rounds, hand-off, all via the Applier."""
 
 from __future__ import annotations
 
@@ -319,7 +319,7 @@ def test_an_owner_halt_blocks_the_merge(ctx: RunContext, gh: FakeGitHub) -> None
     assert kinds(CiStep(ctx).handle(ci_event(gh, pr))) == ["noop"]
 
 
-# --- ticking proved criteria on merge (README 5.3) ---------------------------------------
+# --- ticking proved criteria on merge (SPEC 5.3) ---------------------------------------
 
 ISSUE_BODY = "## Problem / outcome\nx\n\n### Acceptance criteria\n- [ ] one\n- [ ] two\n"
 BRIEF_TEXT = (

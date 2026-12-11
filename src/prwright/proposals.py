@@ -1,4 +1,4 @@
-"""Typed write proposals (README 3.6, 5.12).
+"""Typed write proposals (SPEC 3.6, 5.12).
 
 Steps never write to GitHub. They return a `ProposalSet`, which the Applier
 validates (kinds, caps, dependencies) and executes.
@@ -105,7 +105,7 @@ class OpenPr(_Proposal):
     base: str
     body: str
     draft: bool
-    labels: tuple[str, ...] = ()  # PR projection labels (README 5.14)
+    labels: tuple[str, ...] = ()  # PR projection labels (SPEC 5.14)
 
 
 class UpdatePr(_Proposal):
@@ -122,7 +122,7 @@ class MarkReady(_Proposal):
 
 class TickCriteria(_Proposal):
     """Tick proved criteria: brief `AC-n` ids (and the issue criteria they cover) and
-    issue criteria by position (README 5.3, 6.8). Only `[ ]` -> `[x]` may change."""
+    issue criteria by position (SPEC 5.3, 6.8). Only `[ ]` -> `[x]` may change."""
 
     kind: Literal["tick_criteria"] = "tick_criteria"
     issue: int
@@ -136,7 +136,7 @@ class ConvertToDraft(_Proposal):
 
 
 class MergePr(_Proposal):
-    """Merge an approved agent PR whose CI passed on `head_sha` (README 6.8, R-MERGE-1)."""
+    """Merge an approved agent PR whose CI passed on `head_sha` (SPEC 6.8, R-MERGE-1)."""
 
     kind: Literal["merge_pr"] = "merge_pr"
     pr: int

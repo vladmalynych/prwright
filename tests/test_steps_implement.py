@@ -1,4 +1,4 @@
-"""ImplementLoop (README 6.4) and ImplementApply (README 6.5): R5, R13, R18."""
+"""ImplementLoop (SPEC 6.4) and ImplementApply (SPEC 6.5): R5, R13, R18."""
 
 from __future__ import annotations
 

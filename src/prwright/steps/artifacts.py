@@ -1,4 +1,4 @@
-"""The per-run artifact directory handed from a work job to its apply job (README 5.11).
+"""The per-run artifact directory handed from a work job to its apply job (SPEC 5.11).
 
 The work job writes `run.json`, `agent.patch`, `report.md` and `result.txt` after
 every phase (the checkpoint that preserves lost-runner recovery, #48). The apply job
@@ -24,7 +24,7 @@ RunKind = Literal["implement", "fix", "brief", "validate"]
 RunResult = Literal["approved", "needs-human", "error", "ok", "accept", "reject"]
 RoundPhase = Literal["enhancer", "developer", "checks", "reviewer", "acceptance"]
 
-#: Seed values before round 0 (README 5.11, [Current]).
+#: Seed values before round 0 (SPEC 5.11, [Current]).
 SEED_LAST_CHECKS = "not run (setup failed)"
 #: Text files larger than this are refused on read: they are untrusted input.
 MAX_TEXT_BYTES = 1_048_576
@@ -132,7 +132,7 @@ class CriterionCheck(_Model):
 
 
 class RunRecord(_Model):
-    """`run.json`, simplified from README 5.11."""
+    """`run.json`, simplified from SPEC 5.11."""
 
     schema_version: Literal[1] = 1
     bot_version: str = __version__
@@ -155,7 +155,7 @@ class RunRecord(_Model):
     follow_ups: list[str] = Field(default_factory=list)
     #: Fixed notes from the loop, such as "No progress after fix.".
     notes: list[str] = Field(default_factory=list)
-    #: Acceptance criterion ids the validate run asked about (README 5.8).
+    #: Acceptance criterion ids the validate run asked about (SPEC 5.8).
     criteria: list[str] = Field(default_factory=list)
     #: The brief criteria the approving review proved, in brief order (V-REV-5).
     acceptance: list[CriterionCheck] = Field(default_factory=list)
@@ -168,7 +168,7 @@ class RunRecord(_Model):
         self.timing.duration_s = round((now - self.timing.started_at).total_seconds(), 1)
 
     def result_text(self) -> str:
-        """`result.txt`: today's three lines (README 5.10, 5.11)."""
+        """`result.txt`: today's three lines (SPEC 5.10, 5.11)."""
         return (
             f"Result: {self.result}\n"
             f"Fixes used: {self.fixes_used}\n"
@@ -177,7 +177,7 @@ class RunRecord(_Model):
 
 
 class RunArtifacts:
-    """Reads and writes the files of one run directory (README 5.11)."""
+    """Reads and writes the files of one run directory (SPEC 5.11)."""
 
     RUN_JSON = "run.json"
     PATCH = "agent.patch"

@@ -1,4 +1,4 @@
-"""Reconciler.plan over the main state x fact combinations (README 6.3, R10, R15)."""
+"""Reconciler.plan over the main state x fact combinations (SPEC 6.3, R10, R15)."""
 
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def test_manual_halt_does_not_clear() -> None:
 
 
 def test_kill_switch_is_off_unless_explicitly_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """README 8.10: only PRWRIGHT_ENABLED == "true" enables the bot; unset fails closed."""
+    """SPEC 8.10: only PRWRIGHT_ENABLED == "true" enables the bot; unset fails closed."""
     config = Config.model_validate({"schema_version": 1, "repository": {"owner": "owner"}})
     gh = FakeGitHub()
     builder = SnapshotBuilder(gh, StatusStore(gh, "prwright[bot]"), config)

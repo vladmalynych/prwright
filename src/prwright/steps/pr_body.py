@@ -1,8 +1,8 @@
-"""The agent PR body, built by code (README 5.10).
+"""The agent PR body, built by code (SPEC 5.10).
 
 The mechanical table comes from `GateReport` and the sanitizer counts, never from
 the model, so a persuasive report cannot hide a risky change (threat T11). Agent
-text appears only inside blockquotes, after the output neutralizer (README 8.6).
+text appears only inside blockquotes, after the output neutralizer (SPEC 8.6).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def format_duration(seconds: float) -> str:
 
 
 class PrBodyBuilder:
-    """Renders the PR body of README 5.10 for one run."""
+    """Renders the PR body of SPEC 5.10 for one run."""
 
     def __init__(self, neutralizer: OutputNeutralizer, default_max_fixes: int) -> None:
         self._neutralizer = neutralizer
@@ -131,7 +131,7 @@ def _paths_or(paths: tuple[str, ...], empty: str) -> str:
 
 
 def _details(r: RoundRecord) -> str:
-    """The Details cell of one run-summary row (README 5.10)."""
+    """The Details cell of one run-summary row (SPEC 5.10)."""
     if r.phase == "checks":
         return r.status or "not run"
     if r.phase == "reviewer" and r.verdict is not None:

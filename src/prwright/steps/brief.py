@@ -1,4 +1,4 @@
-"""`brief run` / `brief apply` (README 6.2, with the formats of 5.2-5.5).
+"""`brief run` / `brief apply` (SPEC 6.2, with the formats of 5.2-5.5).
 
 `BriefStep.run` executes in the work job without a write token: it builds
 `issue.json`, calls the enhancer and writes `brief.md` and `run.json`.
@@ -47,7 +47,7 @@ _HALT_FOR_STATUS = {
 
 
 class IssueContextBuilder:
-    """Builds the enhancer's `issue.json` (README 5.2) from sanitised GitHub data."""
+    """Builds the enhancer's `issue.json` (SPEC 5.2) from sanitised GitHub data."""
 
     def __init__(self, ctx: RunContext, sanitizer: Sanitizer) -> None:
         self._ctx = ctx
@@ -121,7 +121,7 @@ def _drop_marker(brief: str) -> str:
 
 
 class BriefStep:
-    """Plans one issue with the enhancer agent (README 6.2)."""
+    """Plans one issue with the enhancer agent (SPEC 6.2)."""
 
     def __init__(
         self,
@@ -182,7 +182,7 @@ class BriefStep:
     def _ask_enhancer(
         self, record: RunRecord, issue_json: Path, *, has_parent: bool, issue_criteria: int = 0
     ) -> tuple[str | None, str | None]:
-        """Call the enhancer, with one repair re-prompt in the same session (README 6.2 step 5).
+        """Call the enhancer, with one repair re-prompt in the same session (SPEC 6.2 step 5).
 
         Returns the final text (None if the engine failed) and the remaining problem.
         Sets `record.result` and `record.reason`.
@@ -225,7 +225,7 @@ class BriefStep:
     def contract_problem(
         self, text: str, *, has_parent: bool, issue_criteria: int = 0
     ) -> str | None:
-        """The first contract violation in `text` (README 5.3, 5.4), or None.
+        """The first contract violation in `text` (SPEC 5.3, 5.4), or None.
 
         A ready brief must cover each of the issue's `issue_criteria` (V-BRIEF-8).
         """
@@ -242,7 +242,7 @@ class BriefStep:
     # --- apply job --------------------------------------------------------------------
 
     def apply(self, in_dir: Path) -> ProposalSet:
-        """Re-validate the brief and derive the proposals of README 6.2 `apply`."""
+        """Re-validate the brief and derive the proposals of SPEC 6.2 `apply`."""
         artifacts = RunArtifacts(in_dir)
         record = artifacts.read_run()
         number = record.target.issue
@@ -331,7 +331,7 @@ class BriefStep:
     ) -> CreateSlices:
         """One spec per slice: the plain title and the neutralised body.
 
-        The Applier renders the README 5.5 form itself (`[k/N]` title prefix,
+        The Applier renders the SPEC 5.5 form itself (`[k/N]` title prefix,
         `Part k of N of #P` header and slice marker), exactly as
         `SplitPlan.render_slice` would, so the specs carry only the slice content.
         """

@@ -1,4 +1,4 @@
-"""BriefStep run/apply (README 5.2-5.5, 6.2)."""
+"""BriefStep run/apply (SPEC 5.2-5.5, 6.2)."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def test_apply_split_creates_slices_and_dispatches_when_approved(ctx, github, tm
     proposals = step.apply(out)
 
     slices = only(proposals, "create_slices")
-    # The Applier adds the [k/N] prefix, the "Part k of N" header and the marker (README 5.5).
+    # The Applier adds the [k/N] prefix, the "Part k of N" header and the marker (SPEC 5.5).
     assert [s.title for s in slices.slices] == ["Add the model", "Show the list"]
     assert slices.slices[0].body == "Create the model.\n- it stores tasks"
     status = only(proposals, "upsert_status_comment")

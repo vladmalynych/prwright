@@ -1,4 +1,4 @@
-"""Fixed marker strings and label names (README 5.9, 5.14)."""
+"""Fixed marker strings and label names (SPEC 5.9, 5.14)."""
 
 from __future__ import annotations
 

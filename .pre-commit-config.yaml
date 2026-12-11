@@ -29,7 +29,7 @@ repos:
     rev: v0.17.6
     hooks:
       # Python files only: ruff can also format code blocks inside Markdown,
-      # and README.md is a hand-written spec that must stay byte-exact.
+      # and docs/SPEC.md is a hand-written spec that must stay byte-exact.
       - id: ruff-check
         args: [--fix]
         types_or: [python, pyi]

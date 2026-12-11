@@ -1,9 +1,9 @@
-"""`GitHubPort` over the GitHub REST API, with GraphQL only for draft <-> ready (README 7.1).
+"""`GitHubPort` over the GitHub REST API, with GraphQL only for draft <-> ready (SPEC 7.1).
 
 Layout:
 
 - `RetryPolicy` decides whether a failed response is retried and for how long to wait
-  (secondary rate limits and 5xx, README 7.6).
+  (secondary rate limits and 5xx, SPEC 7.6).
 - `TokenRedactor` scrubs tokens from every message this module produces (R-TOK-2/3).
 - `_ApiSession` owns the `httpx.Client`: retries, error mapping and Link-header pagination.
 - `GitHubRestClient` maps each port method to one endpoint and JSON to `prwright.models`.
@@ -90,7 +90,7 @@ class TokenRedactor:
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """When and how long to wait before retrying a request (README 7.6).
+    """When and how long to wait before retrying a request (SPEC 7.6).
 
     Secondary limits (403/429): honour `retry-after`; else wait for `x-ratelimit-reset`
     when `x-ratelimit-remaining` is 0; else wait at least `secondary_floor` seconds, growing
@@ -231,7 +231,7 @@ class _ApiSession:
         return self.request("GET", url, params=params).json()
 
     def paginate(self, url: str, params: Mapping[str, str | int] | None = None) -> Iterator[Any]:
-        """Yield every item of a list endpoint, following `Link: rel="next"` (README 3.5)."""
+        """Yield every item of a list endpoint, following `Link: rel="next"` (SPEC 3.5)."""
         next_url: str | None = url
         next_params: Mapping[str, str | int] | None = {**(params or {}), "per_page": PER_PAGE}
         while next_url is not None:
@@ -268,7 +268,7 @@ def _error_message(response: httpx.Response, limit: int = 300) -> str:
 
 
 def _already_exists(response: httpx.Response) -> bool:
-    """GitHub answers 422 "already exists" for an idempotent re-add (README 7.1)."""
+    """GitHub answers 422 "already exists" for an idempotent re-add (SPEC 7.1)."""
     text = response.text.lower()
     return response.status_code == 422 and ("already exists" in text or "already_exists" in text)
 
@@ -368,7 +368,7 @@ def _issues_only(items: Iterator[JsonObject]) -> list[Issue]:
 
 
 class GitHubRestClient:
-    """`GitHubPort` backed by GitHub's REST API (README 3.5, 7.1).
+    """`GitHubPort` backed by GitHub's REST API (SPEC 3.5, 7.1).
 
     `transport` lets tests inject `httpx.MockTransport`; `sleep` and `clock` make retry
     waits observable and instant. The token lives only in the client's headers and in the
@@ -435,7 +435,7 @@ class GitHubRestClient:
         return None if response.status_code == 404 else comment_from_json(response.json())
 
     def get_parent(self, n: int) -> Issue | None:
-        """404 means "no parent"; trust the status, not the body (README 7.1)."""
+        """404 means "no parent"; trust the status, not the body (SPEC 7.1)."""
         response = self._api.request("GET", self._url(f"issues/{n}/parent"), accept=_not_found)
         if response.status_code == 404:
             return None
@@ -504,7 +504,7 @@ class GitHubRestClient:
         self._api.request("POST", url, json={"content": content}, idempotent=True)
 
     def add_labels(self, n: int, labels: list[str]) -> None:
-        """POST adds to the set; never PATCH `labels`, which replaces it (README 7.1)."""
+        """POST adds to the set; never PATCH `labels`, which replaces it (SPEC 7.1)."""
         url = self._url(f"issues/{n}/labels")
         self._api.request("POST", url, json={"labels": labels}, idempotent=True)
 

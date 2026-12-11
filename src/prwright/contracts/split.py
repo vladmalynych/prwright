@@ -1,4 +1,4 @@
-"""Split block contract and sub-issue rendering (README 5.4 V-SPLIT-1..5, and 5.5)."""
+"""Split block contract and sub-issue rendering (SPEC 5.4 V-SPLIT-1..5, and 5.5)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class SlicePlan:
 
 @dataclass(frozen=True)
 class SliceIssue:
-    """The title and body of a slice sub-issue, ready to POST (README 5.5)."""
+    """The title and body of a slice sub-issue, ready to POST (SPEC 5.5)."""
 
     title: str
     body: str
@@ -56,9 +56,9 @@ class SplitPlan:
         parent_title: str,
         neutralize: Callable[[str], str] | None = None,
     ) -> SliceIssue:
-        """Render slice `k` (1-based) as a sub-issue title and body (README 5.5).
+        """Render slice `k` (1-based) as a sub-issue title and body (SPEC 5.5).
 
-        `neutralize` is the output neutralizer (README 8.6); slice bodies are model text.
+        `neutralize` is the output neutralizer (SPEC 8.6); slice bodies are model text.
         """
         if not 1 <= k <= self.count:
             raise ValueError(f"slice {k} is out of range 1..{self.count}")
