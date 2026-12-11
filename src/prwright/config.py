@@ -190,6 +190,11 @@ class PublishConfig(_Section):
     max_patch_bytes: int = 1_048_576
     max_files: int = 25
     max_changed_lines: int = 800
+    # Globs where an agent patch may add, change or delete a binary file, such as
+    # rendered diagrams (`docs/diagrams/*.png`). Every other binary is rejected (R19).
+    allow_binary: tuple[str, ...] = ()
+    # Largest new content of an allowed binary file.
+    max_binary_bytes: int = Field(default=524_288, ge=1)
     commit_subject_new: str = "Implement #{issue}"
     commit_subject_fix: str = "Apply /ai-fix on #{pr}"
 

@@ -962,6 +962,8 @@ publish:
   max_patch_bytes: 1048576
   max_files: 25
   max_changed_lines: 800              # over → needs-human draft, not rejection
+  allow_binary: []                    # globs where a binary may change, e.g. "docs/diagrams/*.png"
+  max_binary_bytes: 524288            # largest new content of an allowed binary
   commit_subject_new: "Implement #{issue}"
   commit_subject_fix: "Apply /ai-fix on #{pr}"
 
@@ -1195,7 +1197,7 @@ The check runner executes commands outside the agent, with the runner environmen
 
 - size ≤ `max_patch_bytes`;
 - no `^ (create mode|delete mode) (120000|160000)` and no `^ mode change ` in `git apply --numstat --summary`;
-- no binary entries in the forward or reverse `--numstat -z` output;
+- no binary entries in the forward or reverse `--numstat -z` output, except paths matching `publish.allow_binary` **[Changed 0.1.x]**, whose new content is at most `publish.max_binary_bytes` (read from the throwaway index; a deletion always passes). The protected-path rules still apply to them;
 - every path, including rename sources, outside the protected set and free of `/`, `./`, `../`, `/./` and `/../` components.
 
 **Outcomes:**
@@ -1538,7 +1540,7 @@ Every item is a MUST unless it says SHOULD.
    - any `.` or `..` component;
    - symlinks (mode `120000`) and gitlinks (`160000`);
    - mode changes;
-   - binary files;
+   - binary files, except under `publish.allow_binary` (for example rendered diagrams);
    - a rename whose source or destination is protected.
 2. **Rejected paths (default for planner):**
    - `.github/**`, `.opencode/**`, `opencode.json`, `opencode.jsonc`, `**/opencode.json`, `**/opencode.jsonc`;
@@ -1846,7 +1848,7 @@ The prompts MUST drop the stale wording about "a smaller model" in `advisor.md`.
 | R16 | Bot-authored `/ai-fix` | A comment by the App or `github-actions[bot]`, or one that carries a marker, is ignored |
 | R17 | Injection corpus | Hidden HTML comments, a `<picture>` payload, Unicode Tags, zero-width and bidi text are removed and counted; the agent prompt has none of them |
 | R18 | Trimmed key | A key minus its first 7 characters inside a report is detected |
-| R19 | Protected paths | A rename out of `.github/`, a `../` path, a symlink, a gitlink, a mode change, a binary file and a `pyproject.toml` `[tool.pytest]` edit are rejected; a `project.dependencies` edit gives `agent:deps-change` |
+| R19 | Protected paths | A rename out of `.github/`, a `../` path, a symlink, a gitlink, a mode change, a binary file (outside `publish.allow_binary`, or over `max_binary_bytes`) and a `pyproject.toml` `[tool.pytest]` edit are rejected; a `project.dependencies` edit gives `agent:deps-change` |
 | R20 | Superset rule | `validate-config` fails when `developer.md` lacks a deny for a protected glob |
 | R21 | No merge | The package source contains no merge, auto-merge or approve call; R-PUSH-1 rejects `refs/heads/master` |
 | R22 | Partial split | After a crash with 2 of 3 slices created, re-apply creates only slice 3 and the missing `blocked_by` link |
