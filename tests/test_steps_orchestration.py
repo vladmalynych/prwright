@@ -5,7 +5,7 @@ Covers R4, R10, R12 and R16 (SPEC 12.2) through the real Applier.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +15,11 @@ from prwright.apply import Applier
 from prwright.config import Config, OutputConfig, SecretsConfig
 from prwright.context import RunContext
 from prwright.github.fake import FakeGitHub
+from prwright.models import WorkflowRun
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import CreateSlices, ProposalSet, SliceSpec
 from prwright.secrets import SecretScanner
-from prwright.state import BotState, BriefInfo, Phase, Role, RunInfo
+from prwright.state import BotState, BriefInfo, Phase, Role, RunInfo, utcnow
 from prwright.steps.advance import AdvanceStep
 from prwright.steps.command import CommandStep, parse_command
 from prwright.steps.event import EventStep
@@ -367,3 +368,86 @@ def test_reconcile_keeps_a_live_run(ctx: RunContext, gh: FakeGitHub) -> None:
     apply(ctx, *ReconcileStep(ctx).run([issue.number]))
     assert state_of(ctx, issue.number).run.result is None  # type: ignore[union-attr]
     assert "agent:running" in gh.get_issue(issue.number).labels
+
+
+# --- runs that died without recording it ------------------------------------------------------
+
+
+def phantom_slice(
+    ctx: RunContext, gh: FakeGitHub, *, age: timedelta = timedelta(hours=2)
+) -> tuple[int, int]:
+    """An approved split whose first slice still looks queued: its run died unrecorded."""
+    parent, slices = split_parent(ctx, gh)
+    apply(ctx, CommandStep(ctx).handle(comment_event(gh, parent, "/ai-implement")))
+    ctx.store.save(
+        BotState(
+            issue=slices[0],
+            role=Role.SLICE,
+            parent=parent,
+            phase=Phase.QUEUED,
+            brief=BriefInfo(status="plan:ready", at=NOW),
+            run=RunInfo(kind="implement", run_id=0, started_at=utcnow() - age),
+        )
+    )
+    gh.dispatches.clear()
+    return parent, slices[0]
+
+
+def active_run(title: str) -> WorkflowRun:
+    return WorkflowRun(
+        id=7,
+        name="Agent implement",
+        event="workflow_dispatch",
+        head_branch="master",
+        head_sha="0" * 40,
+        status="in_progress",
+        title=title,
+    )
+
+
+def test_reconcile_repairs_a_dead_dispatch_and_advances_in_one_sweep(
+    ctx: RunContext, gh: FakeGitHub
+) -> None:
+    _, slice_ = phantom_slice(ctx, gh)
+    gh.active_runs["agent-implement.yml"] = [active_run("Agent implement #999")]
+
+    step = ReconcileStep(ctx)
+    for proposals in step.run(step.managed_open_issues()):  # applied one by one, like the CLI
+        apply(ctx, proposals)
+
+    assert state_of(ctx, slice_).run is not None
+    assert ("agent-implement.yml", {"issue": str(slice_)}) in gh.dispatches
+
+
+@pytest.mark.parametrize("title", ["Agent implement #{slice}", "Agent implement"])
+def test_a_matching_or_unnamed_active_run_keeps_the_slice_busy(
+    ctx: RunContext, gh: FakeGitHub, title: str
+) -> None:
+    _, slice_ = phantom_slice(ctx, gh)
+    gh.active_runs["agent-implement.yml"] = [active_run(title.format(slice=slice_))]
+
+    step = ReconcileStep(ctx)
+    apply(ctx, *step.run(step.managed_open_issues()))
+
+    assert state_of(ctx, slice_).run.result is None  # type: ignore[union-attr]
+    assert not any(w == "agent-implement.yml" for w, _ in gh.dispatches)
+
+
+def test_a_fresh_dispatch_is_alive_before_its_run_appears(ctx: RunContext, gh: FakeGitHub) -> None:
+    _, slice_ = phantom_slice(ctx, gh, age=timedelta(minutes=2))
+
+    step = ReconcileStep(ctx)
+    apply(ctx, *step.run(step.managed_open_issues()))
+
+    assert state_of(ctx, slice_).run.result is None  # type: ignore[union-attr]
+
+
+def test_ai_implement_repairs_a_dead_slice_run_and_resumes(ctx: RunContext, gh: FakeGitHub) -> None:
+    parent, slice_ = phantom_slice(ctx, gh)
+
+    apply(ctx, CommandStep(ctx).handle(comment_event(gh, parent, "/ai-implement")))
+    assert state_of(ctx, slice_).run.result == "error"  # type: ignore[union-attr]
+    assert gh.dispatches == [("agent-advance.yml", {"target": str(parent)})]
+
+    apply(ctx, AdvanceStep(ctx).run(parent))
+    assert ("agent-implement.yml", {"issue": str(slice_)}) in gh.dispatches

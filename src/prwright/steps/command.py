@@ -25,6 +25,7 @@ from prwright.proposals import (
 )
 from prwright.sanitize import Sanitizer
 from prwright.state import BotState, Role, utcnow
+from prwright.steps.support import dead_run_patch
 
 log = logging.getLogger("prwright.steps.command")
 
@@ -133,11 +134,13 @@ class CommandStep:
             return
         target, state = self._approval_target(number)
         out.add(AddReaction(id=out.next_id(), comment_id=comment_id, content="eyes"))
+        dead = dead_run_patch(self._ctx, state) if state is not None else None
         if (
             state is not None
             and state.approved is not None
             and state.run is not None
             and state.run.result is None
+            and dead is None
         ):
             status = out.add(
                 UpsertStatusComment(
@@ -150,7 +153,9 @@ class CommandStep:
         patch: dict[str, Any] = {
             "approved": {"by": self._owner, "comment_id": comment_id, "at": utcnow().isoformat()},
             "halted": None,
+            **(dead or {}),
         }
+        repaired = self._repair_slice(out, target, state)
         planned = state is not None and (
             state.role == Role.PARENT
             or (state.brief is not None and state.brief.status in ("plan:ready", "plan:split"))
@@ -170,13 +175,41 @@ class CommandStep:
         )
         out.add(ProjectLabels(id=out.next_id(), issue=target, depends_on=(status,)))
         dispatch = out.add(
-            Dispatch(id=out.next_id(), workflow=workflow, inputs=inputs, depends_on=(status,))
+            Dispatch(
+                id=out.next_id(), workflow=workflow, inputs=inputs, depends_on=(status, *repaired)
+            )
         )
         out.add(
             AddReaction(
                 id=out.next_id(), comment_id=comment_id, content="rocket", depends_on=(dispatch,)
             )
         )
+
+    def _repair_slice(
+        self, out: ProposalSet, target: int, state: BotState | None
+    ) -> tuple[str, ...]:
+        """Record the run of a slice that GitHub no longer has, so advance can go on.
+
+        A failed apply leaves its slice "queued"; advance never double-starts a slice
+        that looks busy. Advance runs one slice at a time, so at most one is repaired.
+        """
+        if state is None or state.role != Role.PARENT:
+            return ()
+        for sub in self._github.list_sub_issues(target):
+            loaded = self._ctx.store.load(sub.number) if sub.is_open else None
+            if loaded is None or dead_run_patch(self._ctx, loaded.state) is None:
+                continue
+            return (
+                out.add(
+                    UpsertStatusComment(
+                        id=out.next_id(),
+                        issue=sub.number,
+                        state_patch={"run": {"result": "error"}},
+                        status_line="its run is no longer on GitHub; `/ai-implement` resumes",
+                    )
+                ),
+            )
+        return ()
 
     def _approval_target(self, number: int) -> tuple[int, BotState | None]:
         """A slice has no own approval: act on its parent instead (SPEC 4.3)."""

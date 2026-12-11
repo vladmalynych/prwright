@@ -628,6 +628,8 @@ class Applier:
         if not patch.is_relative_to(patch_dir) or not patch.is_file():
             raise GateRejection(f"push_branch: patch file {p.patch_file!r} is not in the run dir")
 
+        if not self._git.has_commit(p.base_sha):  # master moved after the job checked out
+            self._git.fetch_commit(f"{self._ctx.repo_url}.git", p.base_sha, self._push_token)
         self._git.checkout_detached(p.base_sha)
         if not self._git.apply_patch(patch):
             raise PublishError(f"patch no longer applies on {p.base_sha[:12]}")

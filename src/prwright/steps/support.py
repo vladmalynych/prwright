@@ -12,10 +12,13 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +27,7 @@ from prwright.context import RunContext
 from prwright.criteria import brief_criteria
 from prwright.engines.base import AgentEngine, AgentRequest, AgentResult
 from prwright.engines.opencode_cli import TrustedControls
+from prwright.errors import GitHubError
 from prwright.markers import BRIEF_MARKER, LEGACY_BRIEF_MARKER
 from prwright.models import Comment
 from prwright.proposals import (
@@ -34,8 +38,10 @@ from prwright.proposals import (
     ProposalSet,
     UpsertStatusComment,
 )
-from prwright.state import BotState, HaltReason, Role, utcnow
+from prwright.state import BotState, HaltReason, Role, RunInfo, utcnow
 from prwright.steps.artifacts import RoundPhase, RoundRecord
+
+log = logging.getLogger("prwright.steps.support")
 
 ADVANCE_WORKFLOW = "agent-advance.yml"
 #: Legacy brief author accepted until migration step 8 (SPEC 5.3).
@@ -328,3 +334,57 @@ def build_follow_ups(
             depends_on=tuple(depends_on),
         )
     )
+
+
+#: The workflow each recorded run kind runs in.
+RUN_WORKFLOWS = {
+    "implement": "agent-implement.yml",
+    "fix": "agent-implement.yml",
+    "brief": "agent-brief.yml",
+    "validate": "agent-validate.yml",
+}
+#: How long a dispatched run may take to appear on GitHub.
+DISPATCH_GRACE = timedelta(minutes=10)
+_RUN_TITLE_ISSUE = re.compile(r"#([0-9]+)\s*$")
+
+
+def run_alive(ctx: RunContext, issue: int, run: RunInfo) -> bool:
+    """Whether the run recorded on `issue` is still queued or running on GitHub.
+
+    A run with a known id is asked for directly. A dispatched run (`run_id == 0`) is
+    alive while its workflow has an active run named `... #<issue>` (`run-name:`), or
+    within `DISPATCH_GRACE` of the dispatch. An active run without an issue in its name
+    (a workflow without `run-name:`) might be it, so it keeps the run alive; and
+    nothing outlives `loop.job_timeout`.
+    """
+    if run.result is not None:
+        return False
+    if run.run_id:
+        try:
+            return ctx.github.run_in_progress(run.run_id)
+        except GitHubError as exc:
+            log.warning("cannot read run %d, treating it as ended: %s", run.run_id, exc)
+            return False
+    age = datetime.now(UTC) - run.started_at
+    if age < DISPATCH_GRACE:
+        return True
+    if age > parse_duration(ctx.config.loop.job_timeout):
+        return False
+    try:
+        active = ctx.github.list_active_runs(RUN_WORKFLOWS.get(run.kind, "agent-implement.yml"))
+    except GitHubError as exc:
+        log.warning("cannot list runs for #%d, treating its run as alive: %s", issue, exc)
+        return True
+    for active_run in active:
+        match = _RUN_TITLE_ISSUE.search(active_run.title)
+        if match is None or int(match.group(1)) == issue:
+            return True
+    return False
+
+
+def dead_run_patch(ctx: RunContext, state: BotState) -> dict[str, Any] | None:
+    """The state patch that records a run GitHub no longer has, or None."""
+    run = state.run
+    if run is None or run.result is not None or run_alive(ctx, state.issue, run):
+        return None
+    return {"run": {"result": "error"}}

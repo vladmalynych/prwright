@@ -54,6 +54,8 @@ class WorkflowRun:
     conclusion: str | None = None
     attempt: int = 1
     url: str = ""
+    #: The run's name (`run-name:`), such as `Agent implement #95`.
+    title: str = ""
 
 
 @dataclass(frozen=True)

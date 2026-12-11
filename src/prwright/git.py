@@ -83,8 +83,27 @@ class GitRepo:
         self.run("checkout", "--detach", "--force", sha)
 
     def apply_patch(self, patch: Path) -> bool:
-        """Apply to the index and tree. Returns False when the patch no longer applies."""
-        return self.run("apply", "--index", str(patch), check=False).returncode == 0
+        """Apply to the index and tree, merging three-way where the context moved.
+
+        The patch carries full blob ids (`git diff --binary`), so edits next to changes
+        merged since the build still apply; only a real conflict returns False, and it
+        may leave conflict markers behind: check out again before reusing the tree.
+        """
+        return self.run("apply", "--index", "--3way", str(patch), check=False).returncode == 0
+
+    def has_commit(self, sha: str) -> bool:
+        return self.run("cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode == 0
+
+    def fetch_commit(self, remote_url: str, sha: str, token: str) -> None:
+        """Fetch one commit the checkout does not have yet (master moved since it began)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            env = self._askpass_env(Path(tmp), token)
+            self.run("fetch", "--no-tags", "--quiet", remote_url, sha, env=env)
+
+    def discard_changes(self) -> None:
+        """Drop a trial apply: tracked changes, conflict state and new files."""
+        self.run("reset", "--hard", "--quiet")
+        self.run("clean", "-fdq")
 
     def commit(self, message: str, author_name: str, author_email: str) -> str:
         identity = {

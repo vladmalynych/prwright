@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from prwright.git import GitRepo
 from prwright.github.fake import FakeGitHub
 from prwright.models import WorkflowRun
 from prwright.secrets import SecretScanner
-from prwright.state import Role
+from prwright.state import Role, RunInfo, utcnow
 from prwright.steps.artifacts import RunArtifacts
 from prwright.steps.implement import (
     INCOMPLETE_NOTE,
@@ -35,6 +36,7 @@ from prwright.steps.implement import (
     ImplementApply,
     ImplementLoop,
 )
+from prwright.steps.support import load_state
 
 GOOD = {"app.py": "def hello():\n    return 'hi'\n"}
 GOOD_2 = {"app.py": "def hello():\n    return 'hi'  # tidy\n"}
@@ -398,3 +400,81 @@ def test_an_unproved_approval_after_the_repair_needs_a_human(h: Harness) -> None
 
     assert (record.result, record.reason) == ("needs-human", "reviewer_malformed")
     assert record.acceptance == []
+
+
+# --- master moved during the build ---------------------------------------------------------
+
+
+def move_master(h: Harness, files: dict[str, str]) -> str:
+    """Drop the build's tree, then merge another change into master, as CI would."""
+    git(h.repo, "reset", "-q", "--hard")
+    for name, text in files.items():
+        (h.repo / name).write_text(text)
+    git(h.repo, "add", "-A")
+    git(h.repo, "commit", "-qm", "another PR")
+    h.github.default_branch_sha = git(h.repo, "rev-parse", "HEAD")
+    return h.github.default_branch_sha
+
+
+def test_an_unrelated_change_on_master_still_publishes(h: Harness) -> None:
+    h.loop(FakeStep("done", edits=GOOD), FakeStep(APPROVE))
+    master = move_master(h, {"README.md": "other work\n"})
+
+    proposals = h.apply()
+
+    assert only(proposals, "push_branch").base_sha == master
+    assert "dispatch" not in kinds(proposals)
+
+
+def test_a_conflicting_master_rebuilds_the_slice_once(h: Harness) -> None:
+    h.loop(FakeStep("done", edits=GOOD), FakeStep(APPROVE))
+    move_master(h, {"app.py": "def hello():\n    return 'hey'\n"})
+
+    proposals = h.apply()
+
+    assert all_of(proposals, "push_branch") == [] and all_of(proposals, "open_pr") == []
+    status = next(p for p in all_of(proposals, "upsert_status_comment") if "run" in p.state_patch)
+    assert status.state_patch["run"]["attempt"] == 2
+    assert status.state_patch["run"]["result"] is None
+    assert "rebuilding" in status.status_line
+    dispatch = only(proposals, "dispatch")
+    assert (dispatch.workflow, dispatch.inputs) == (
+        "agent-implement.yml",
+        {"issue": str(h.issue.number)},
+    )
+
+
+def test_a_rebuild_that_conflicts_again_halts(h: Harness) -> None:
+    state = load_state(h.ctx, h.issue.number)
+    state.run = RunInfo(kind="implement", run_id=0, attempt=2, started_at=utcnow())
+    h.ctx.store.save(state, expected_revision=state.revision)
+    h.loop(FakeStep("done", edits=GOOD), FakeStep(APPROVE))
+    move_master(h, {"app.py": "def hello():\n    return 'hey'\n"})
+
+    proposals = h.apply()
+
+    assert "dispatch" not in kinds(proposals)
+    halt = next(p for p in all_of(proposals, "upsert_status_comment") if "halted" in p.state_patch)
+    assert halt.state_patch["halted"]["reason"] == "publish_failed"
+
+
+def test_the_push_merges_three_way_around_nearby_changes(tmp_path: Path) -> None:
+    repo = tmp_path / "r"
+    repo.mkdir()
+    lines = [f"line {i}\n" for i in range(1, 13)]
+    (repo / "f.txt").write_text("".join(lines))
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    (repo / "f.txt").write_text("".join([*lines[:9], "line 10 by the agent\n", *lines[10:]]))
+    git(repo, "add", "-A")
+    patch = tmp_path / "agent.patch"
+    patch.write_bytes(GitRepo(repo).staged_patch())
+    git(repo, "reset", "-q", "--hard")
+    (repo / "f.txt").write_text("".join([*lines[:6], "line 7 on master\n", *lines[7:]]))
+    git(repo, "commit", "-qam", "master moved")
+
+    assert subprocess.run(["git", "apply", "--check", str(patch)], cwd=repo).returncode != 0
+    assert GitRepo(repo).apply_patch(patch)
+    text = (repo / "f.txt").read_text()
+    assert "line 7 on master" in text and "line 10 by the agent" in text

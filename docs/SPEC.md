@@ -188,6 +188,7 @@ prwright [--config PATH] [--dry-run] [--log-format json|console] <command>
   validate run     --parent P --out DIR
   validate apply   --in DIR
   reconcile        [--all | --issue N]           # scheduled sweep + label projection repair
+                                                 # (dead runs repaired first, then parents advanced)
   plan             --issue N                     # dry-run: print the reconciler's next Step
   setup                                          # create missing labels, verify App perms and issue types
   validate-config                                # schema + cross-checks (8.4 superset rule)
@@ -386,6 +387,8 @@ One status comment per issue (parent, slice, single or fix slice). One more stat
 **R-STATE-3 (lookup).** The state comment is the comment whose body starts with `<!-- prwright:status v1 -->` and whose `user.login` is the configured bot login. If several exist, use the highest `id` and log a warning. The comment id is cached in the state itself as `status_comment_id`.
 
 **R-STATE-4 (concurrency).** Every state write is read-modify-write inside the workflow's concurrency group (7.5). Before PATCHing, the writer re-reads the comment and compares `revision`, which increments on every write. On a mismatch it re-plans once and then fails with exit 5. **[Design]**
+
+**R-STATE-5 (run liveness) [Changed 0.1.x].** A recorded `run` with no `result` is alive while GitHub runs it. With a known `run_id`, prwright asks for that run. A dispatched run (`run_id: 0`, its id is not recorded) is alive within 10 minutes of the dispatch, and after that only while its workflow has a queued or running run named `... #<issue>` (each agent workflow sets `run-name:` with the issue or parent number); a run without a number in its name might be it, so it keeps the run alive. Nothing outlives `loop.job_timeout`. A dead run is marked `error` by the hourly reconcile, which repairs every issue before it advances any parent, and by `/ai-implement`.
 
 ### 4.3 `BotState` schema (v1)
 
@@ -750,7 +753,7 @@ Status phrases are fixed: `queued (behind run X)`, `planning`, `planned`, `waiti
 | Commit options | `commit.gpgsign=false`; patches applied with `git -c core.hooksPath=/dev/null apply --index` |
 | New-PR push | `--force-with-lease=refs/heads/<branch>:` (empty lease: fail if the branch exists) |
 | Fix push | `--force-with-lease=refs/heads/<branch>:<HEAD~1>` (fail if the branch moved) |
-| New-PR base commit | The **current** default-branch HEAD at publish time (the #42 fix). If the patch no longer applies, halt with `publish_failed`, posting "patch no longer applies on <sha12>" |
+| New-PR base commit | The **current** default-branch HEAD at publish time (the #42 fix). **[Changed 0.1.x]** The patch is applied with `git apply --3way` (it carries full blob ids), so edits near changes merged during the build still apply. The apply step trial-applies it first; on a real conflict it records the run and re-dispatches the build once on the new master (`run.attempt` 2), and only a second conflict halts with `publish_failed` ("the patch no longer applies on <sha12>"). A base commit the checkout lacks is fetched before the push |
 
 PR body (built by code; agent text appears only inside the quoted report):
 
@@ -1069,7 +1072,7 @@ Only the first line can carry a command. `/ai-fixture`, `/ai-fix-later` and `/fi
 
 | Command | Valid on | Effect | Arguments |
 |---|---|---|---|
-| `/ai-implement` | Issue (not PR) | **Parent** (`plan:split`): record approval, clear a halt, dispatch advance(parent). **Single** with `plan:ready`: record approval, dispatch advance(single), which implements. **Single** unplanned or needs-info: record approval and dispatch the brief; implementation follows automatically on `plan:ready`. **Slice**: no own approval; resolve the parent and act as `/ai-implement` on the parent (resume). Already approved and running: no-op plus a status refresh | None. Trailing text gets `confused` and a help reply |
+| `/ai-implement` | Issue (not PR) | **Parent** (`plan:split`): record approval, clear a halt, dispatch advance(parent). **Single** with `plan:ready`: record approval, dispatch advance(single), which implements. **Single** unplanned or needs-info: record approval and dispatch the brief; implementation follows automatically on `plan:ready`. **Slice**: no own approval; resolve the parent and act as `/ai-implement` on the parent (resume). Already approved and running: no-op plus a status refresh. **[Changed 0.1.x]** A recorded run that GitHub no longer has (on the target, or on one slice of a parent) is marked `error` first, so a slice left "queued" by a failed apply no longer blocks the resume | None. Trailing text gets `confused` and a help reply |
 | `/ai-fix [request]` | Open agent PR (`agent/issue-N`, base = default branch, same repo) | Dispatch implement with `pr=<n>` and `request_comment=<id>`. If a run for that issue is queued or running, reply "already running" | Free text (default request in 5.6) |
 | `/ai-replan [note]` | Issue | Dispatch the brief with `owner_note`. A parent that already has slices is re-briefed but **never re-split** **[Current]**. Clears `needs_info`/`blocked` halts when the new brief is ready | Free text |
 | (plain owner comment) | Issue with `plan:needs-info` | Dispatch the brief (needs-info answer) | — |
@@ -1731,7 +1734,7 @@ The notification channel is an open question (Q-20). The minimum is a comment th
 | **Halted parent** | Read the reason in the status comment. `needs_info`: answer in a plain comment. `blocked`: fix the prerequisite, then `/ai-replan`. `pr_needs_human`: `/ai-fix <request>` on the PR, or fix by hand and push to `agent/issue-N`. `slice_not_planned`: decide, then reopen the slice or remove it from the parent, then `/ai-implement`. `validation_exhausted`: read the validation comment and fix by hand or open a new issue. `deps_change`: review the dependency diff, merge, then `/ai-implement` |
 | **Lost runner** (work job died) | Publish runs with `if: always()` and uses the last checkpoint. The PR is a draft with "Checkpoint after round N … interrupted". Continue with `/ai-fix`. If publish was also skipped, `reconcile` clears `agent:running` and `/ai-implement` re-dispatches |
 | **"branch exists; delete it to retry"** | Delete `agent/issue-N` if it is stale, then `/ai-implement` |
-| **Patch no longer applies** | `master` moved under the run. `/ai-implement` re-runs on the new base |
+| **Patch no longer applies** | `master` moved under the run and the three-way apply hit a real conflict twice (one automatic rebuild). `/ai-implement` re-runs on the new base |
 | **Stuck queue** | Check that the `aib-implement` group has under 100 pending runs and that the ARC scale set is healthy. Self-hosted jobs auto-cancel after 24 h queued |
 | **Suspected compromise** | 1. Set `PRWRIGHT_ENABLED=false`. 2. Cancel `aib-*` runs. 3. Block all agent LiteLLM keys and rotate the master key. 4. Suspend the App and regenerate its private key. 5. Delete and recreate runner pods from the pinned image. 6. Purge shared caches and mirrors the job could write. 7. Review `run.json` and egress logs for the window. 8. Close or delete agent branches created in the window. A runner that ran a payload must be rebuilt, not cleaned ([DevOps.com](https://devops.com/ci-cd-cache-poisoning-is-no-longer-a-theoretical-attack)) |
 
@@ -1832,7 +1835,7 @@ The prompts MUST drop the stale wording about "a smaller model" in `advisor.md`.
 |---|---|---|
 | R1 | #20: `gh --slurp` with `--jq` failed the brief lookup | The brief lookup across 3 paginated comment pages picks the cached id, else the newest trusted marked comment |
 | R2 | #31: opaque enhancer failures | A stream with an `error` event, or with no `stop`, gives a clear failure that includes the last 20 events |
-| R3 | #42/#43: stale base | Publish onto a moved `master`: a workflow change elsewhere publishes fine from the current HEAD; a conflicting change halts with `publish_failed` and "patch no longer applies" |
+| R3 | #42/#43: stale base | Publish onto a moved `master`: a change elsewhere, or a nearby edit, publishes fine from the current HEAD; a conflicting change rebuilds once, and a second conflict halts with `publish_failed` |
 | R4 | #48: lost runner | Killed after round k: publish produces a draft needs-human PR with the checkpoint note; `reconcile` clears `agent:running` |
 | R5 | #57/#65: step exhaustion, exit 4 | A developer final reason other than `stop` becomes a fix-round note, not `error` |
 | R6 | #59: developer timeout | Exits 124/137 (or the engine's own timeout) keep the changes and the run continues; the no-progress exemption holds on an escalation round |

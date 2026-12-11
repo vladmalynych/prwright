@@ -29,6 +29,7 @@ from prwright.models import Comment, PullRequest, WorkflowRun
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import (
     ConvertToDraft,
+    Dispatch,
     MarkReady,
     OpenPr,
     ProposalSet,
@@ -608,10 +609,31 @@ class ImplementApply:
 
         body = self._bodies.build(issue=issue, record=record, gate=gate, report=report)
         if pull is None:
+            master = github.get_default_branch_sha()
+            if not self._applies_on(master, artifacts.patch_path()):
+                state = load_state(self._ctx, issue)
+                attempt = state.run.attempt if state.run is not None else 1
+                return out.stale(record, master, attempt)
             out.open_pr(record, body, gate)
         else:
             out.update_pr(record, body, gate, pull, self._report_comment(record, report, pr))
         return out.set
+
+    def _applies_on(self, sha: str, patch: Path) -> bool:
+        """Trial-apply the patch on the master the PR will be based on.
+
+        Builds run one at a time, but the previous PR merges while the next one builds,
+        so master can move under a build. A commit this checkout lacks merged seconds
+        ago; the push fetches it, so trust the push then.
+        """
+        git = GitRepo(self._ctx.workdir)
+        if not git.has_commit(sha):
+            return True
+        git.checkout_detached(sha)
+        try:
+            return git.apply_patch(patch)
+        finally:
+            git.discard_changes()
 
     def _report_comment(self, record: RunRecord, report: str, pr: int | None) -> str:
         """A `report v1` comment (SPEC 5.6, 5.9). `pr=0` marks a report on the issue."""
@@ -620,6 +642,11 @@ class ImplementApply:
             f"{self._neutralizer.blockquote(report.strip() or '—')}\n\n"
             f"{report_marker(pr or 0, record.run.id)}\n"
         )
+
+
+#: Rebuilds of a slice whose patch went stale while it was built (then it halts).
+STALE_REBUILDS = 1
+IMPLEMENT_WORKFLOW = "agent-implement.yml"
 
 
 class _Publish:
@@ -641,6 +668,38 @@ class _Publish:
             "started_at": (record.timing.started_at if record else utcnow()).isoformat(),
             "result": result,
         }
+
+    def stale(self, record: RunRecord, master: str, attempt: int) -> ProposalSet:
+        """The patch conflicts with what merged during the build: rebuild once, then halt."""
+        detail = f"the patch no longer applies on {master[:12]}: master changed during the build"
+        if attempt >= STALE_REBUILDS + 1:
+            return self.fail(
+                HaltReason.PUBLISH_FAILED,
+                f"{detail}, also after a rebuild",
+                f"failed: {detail}",
+                record,
+            )
+        run = {
+            "kind": "implement",
+            "run_id": 0,
+            "attempt": attempt + 1,
+            "started_at": utcnow().isoformat(),
+            "result": None,
+        }
+        status = self._out.status_and_labels(
+            self._issue,
+            {"run": run, "phase": Phase.QUEUED.value},
+            line=f"{detail}; rebuilding #{self._issue} on the new master",
+        )
+        self.set.add(
+            Dispatch(
+                id=self.set.next_id(),
+                workflow=IMPLEMENT_WORKFLOW,
+                inputs={"issue": str(self._issue)},
+                depends_on=(status,),
+            )
+        )
+        return self.set
 
     def fail(
         self, reason: HaltReason, detail: str, line: str, record: RunRecord | None
