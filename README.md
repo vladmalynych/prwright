@@ -37,10 +37,7 @@ component, the Applier, which re-checks everything the agents produced before it
 
 ## How it works
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/owner-flow-dark.svg">
-  <img alt="Swimlane: the owner files and approves an issue; prwright briefs, splits and advances through slices with an agent build loop; the owner merges or requests a fix for each slice PR; an acceptance check closes the parent." src="docs/images/owner-flow.svg" width="960">
-</picture>
+<img alt="Swimlane: the owner files and approves an issue; prwright briefs, splits and advances through slices with an agent build loop; the owner merges or requests a fix for each slice PR; an acceptance check closes the parent." src="docs/images/owner-flow-dark.svg" width="960">
 
 | Stage | What happens |
 |---|---|
@@ -52,6 +49,11 @@ component, the Applier, which re-checks everything the agents produced before it
 | **CI** *(optional)* | With `ci.auto_merge: true`, an approved ready PR is merged once CI passes on its exact head. A red run is re-run, then fixed with the CI log, then handed back to the owner as a draft. |
 | **Validate** | When every slice is closed as completed, the checks run on the default branch and the acceptance agent judges the parent's criteria. On accept, the parent closes. On reject, prwright creates a `[fix]` slice (at most two rounds). |
 | **Halt** | Missing information, a blocked slice, a draft PR, a dependency change or an exhausted validation stops the cascade. The parent is labelled `ai:needs-human` with the reason, and `/ai-implement` resumes it. |
+
+Inside one work job, the build loop runs rounds until the reviewer approves or the fix budget
+runs out:
+
+<img alt="Flowchart: the developer agent, then the checks, then the reviewer agent; failed checks or requested changes start a fix round while max_fixes and the time budget last; the loop ends approved with a ready PR, needing a human with a draft PR, or in error when the agent fails." src="docs/images/build-loop-dark.svg" width="960">
 
 ## Commands
 
@@ -70,10 +72,7 @@ true` to approve new top-level issues you open without commenting `/ai-implement
 
 ## Security model
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
-  <img alt="Architecture: the work job runs the OpenCode agent with a read-only token and LiteLLM as its only egress; it hands an untrusted artifact to the apply job, where the Applier is the only component that writes to GitHub." src="docs/images/architecture.svg" width="960">
-</picture>
+<img alt="Architecture: the work job runs the OpenCode agent with a read-only token and LiteLLM as its only egress; it hands an untrusted artifact to the apply job, where the Applier is the only component that writes to GitHub." src="docs/images/architecture-dark.svg" width="960">
 
 Security is built into the architecture rather than the prompts. No job combines untrusted
 input, a write credential and an outbound channel.
@@ -273,6 +272,14 @@ prwright [--config PATH] [--dry-run] [--log-format json|console] <command>
 **Resuming.** The status comment on a halted issue names the reason. Fix the cause, answer the
 question or update the PR, then comment `/ai-implement`. A halt caused by a draft PR clears by
 itself once that PR becomes ready or merges.
+
+**Reading a run's log.** Each agent call logs a `start` line, then one line per tool call,
+then an `end` line with its status, duration, steps and tool calls. Every line is tagged with
+the call's title and model, for example `[review #12 round 2 · chatgpt-6.2-sol] edit
+tests/test_api.py`, so the developer, reviewer and repair calls of each round can be told
+apart.
+
+<img alt="Sequence: a prwright step sends an agent request to the OpenCode engine, which restores trusted config and starts opencode run; for each model step OpenCode calls LiteLLM and emits an NDJSON event that the engine logs live; on exit the engine returns an agent result, and the step may send one repair prompt in the same session." src="docs/images/agent-call-dark.svg" width="960">
 
 **Rules of thumb.** Do not edit `plan:*`, `ai:*` or `agent:*` labels by hand, apart from
 `ai:stop`. Do not push to `agent/issue-<n>` while a run for that issue is queued.
