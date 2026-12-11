@@ -16,6 +16,7 @@ from prwright.proposals import (
     UpsertStatusComment,
 )
 from prwright.state import Role, utcnow
+from prwright.steps.support import post_follow_ups
 
 log = logging.getLogger("prwright.steps.event")
 
@@ -78,9 +79,9 @@ class EventStep:
         return None
 
     def _closed(self, out: ProposalSet, number: int) -> str | None:
-        """Tick what an owner-merged PR proved; a closed slice also wakes its parent."""
-        ticked = self._tick_after_owner_merge(out, number)
+        """Finish an owner-merged PR; a closed slice also wakes its parent."""
         parent = self._github.get_parent(number)
+        ticked = self._after_owner_merge(out, number, parent.number if parent else number)
         if parent is None:
             return None if ticked else "closed issue has no parent"
         loaded = self._ctx.store.load(parent.number)
@@ -98,17 +99,23 @@ class EventStep:
         )
         return None
 
-    def _tick_after_owner_merge(self, out: ProposalSet, number: int) -> bool:
-        """When the owner merged the approved agent PR, tick the criteria it proved.
+    def _after_owner_merge(self, out: ProposalSet, number: int, feature: int) -> bool:
+        """When the owner merged the agent PR, tick the criteria an approving review
+        proved and post its follow-ups on `feature`. True when anything was proposed.
 
-        An App merge sends a bot event, which never reaches here; the `ci` step ticks those.
+        An App merge sends a bot event, which never reaches here; the `ci` step does both.
         """
         loaded = self._ctx.store.load(number)
         pr_info = loaded.state.pr if loaded is not None else None
-        if pr_info is None or pr_info.last_result != "approved" or not pr_info.passed:
+        if pr_info is None or not (pr_info.passed or pr_info.follow_ups):
             return False
         pull = self._github.find_pr_by_head(self._ctx.branch_for(number))
         if pull is None or not pull.merged:
             return False
-        out.add(TickCriteria(id=out.next_id(), issue=number, brief_acs=tuple(pr_info.passed)))
-        return True
+        acted = False
+        if pr_info.last_result == "approved" and pr_info.passed:
+            out.add(TickCriteria(id=out.next_id(), issue=number, brief_acs=tuple(pr_info.passed)))
+            acted = True
+        if post_follow_ups(out, feature, pull.number, pr_info.follow_ups):
+            acted = True
+        return acted

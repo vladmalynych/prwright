@@ -370,3 +370,69 @@ def test_a_brief_the_bot_did_not_write_is_never_ticked(ctx: RunContext, gh: Fake
     apply(ctx, CiStep(ctx).handle(ci_event(gh, pr)))
 
     assert gh.merges and "- [ ] one" in gh.issues[issue].body
+
+
+# --- reviewer follow-ups on merge ---------------------------------------------------------
+
+FOLLOW_UPS = ["- [FOLLOW-UP] cover the empty list\n  in a test", "- [FOLLOW-UP] ping @someone"]
+
+
+def with_follow_ups(ctx: RunContext, issue: int) -> None:
+    state = state_of(ctx, issue)
+    assert state.pr is not None
+    state.pr.follow_ups = list(FOLLOW_UPS)
+    ctx.store.save(state, expected_revision=state.revision)
+
+
+def follow_up_comments(gh: FakeGitHub, issue: int) -> list[str]:
+    return [c.body for n, c in gh.comments.values() if n == issue and "follow-ups" in c.body]
+
+
+def test_auto_merge_posts_the_follow_ups_on_the_parent(ctx: RunContext, gh: FakeGitHub) -> None:
+    parent = gh.seed_issue("Feature").number
+    ctx.store.save(BotState(issue=parent, role=Role.PARENT, phase=Phase.ADVANCING))
+    issue, pr = agent_pr(ctx, gh, parent=parent)
+    with_follow_ups(ctx, issue)
+
+    apply(ctx, CiStep(ctx).handle(ci_event(gh, pr)))
+
+    [body] = follow_up_comments(gh, parent)
+    assert f"follow-ups from #{pr.number}, now merged" in body
+    assert "- [ ] cover the empty list\n  in a test\n" in body
+    assert "ping `@someone`" in body  # agent text is neutralized like every report
+    assert follow_up_comments(gh, issue) == []
+
+
+def test_a_single_issue_gets_its_own_follow_ups(ctx: RunContext, gh: FakeGitHub) -> None:
+    issue, pr = agent_pr(ctx, gh)
+    with_follow_ups(ctx, issue)
+
+    apply(ctx, CiStep(ctx).handle(ci_event(gh, pr)))
+
+    assert len(follow_up_comments(gh, issue)) == 1
+
+
+def test_no_follow_ups_means_no_comment(ctx: RunContext, gh: FakeGitHub) -> None:
+    _, pr = agent_pr(ctx, gh)
+
+    proposals = CiStep(ctx).handle(ci_event(gh, pr))
+
+    assert "post_report_comment" not in kinds(proposals)
+
+
+def test_an_owner_merge_posts_the_follow_ups(ctx: RunContext, gh: FakeGitHub) -> None:
+    issue, pr = agent_pr(ctx, gh, last_result="changes")
+    with_follow_ups(ctx, issue)
+    gh.prs[pr.number] = replace(gh.prs[pr.number], state="closed", merged=True)
+    gh.close(issue)
+    event = {
+        "action": "closed",
+        "issue": {"number": issue, "user": {"login": "owner"}},
+        "sender": {"login": "owner", "type": "User"},
+    }
+
+    proposals = EventStep(ctx).handle(event)
+    apply(ctx, proposals)
+
+    assert "tick_criteria" not in kinds(proposals)  # nothing proved without an approval
+    assert len(follow_up_comments(gh, issue)) == 1
