@@ -42,8 +42,10 @@ from prwright.steps.support import (
     BriefLookup,
     ProposalBuilder,
     acceptance_items,
+    build_follow_ups,
     halt_patch,
     load_state,
+    open_follow_ups,
     repair_prompt,
     snapshot_controls,
 )
@@ -322,6 +324,10 @@ class ValidateStep:
                         id=out.set.next_id(), issue=number, items=passed, depends_on=(status,)
                     )
                 )
+            items = open_follow_ups(
+                self._ctx.github.list_comments(number), self._ctx.config.identity.bot_login
+            )
+            build_follow_ups(self._ctx, out.set, number, state, items, depends_on=(status,))
             out.set.add(CloseIssue(id=out.set.next_id(), issue=number, depends_on=(status,)))
         elif state.validation.rounds < self._ctx.config.cascade.max_validation_rounds:
             validation["rounds"] = round_

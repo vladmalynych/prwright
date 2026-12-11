@@ -191,3 +191,39 @@ def test_a_repaired_verdict_is_used(h: Harness) -> None:
     record, proposals, _ = h.run_and_apply("VERDICT: accept", ALL_PASS)
     assert record.result == "accept"
     assert "close_issue" in kinds(proposals)
+
+
+FOLLOW_UPS_COMMENT = """\
+Reviewer follow-ups from #7, now merged. They did not block the merge.
+
+- [ ] cover the empty list
+  in a test
+- [x] rename the helper
+  everywhere
+- [ ] log the retry
+"""
+
+
+def test_accept_builds_only_the_unticked_follow_ups_of_the_bot(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.config = make_config(cascade={"follow_ups": "build"})
+    h.ctx = make_ctx(h.config, h.github, h.repo)
+    h.github.seed_comment(h.parent.number, FOLLOW_UPS_COMMENT, author=BOT, author_type="Bot")
+    h.github.seed_comment(h.parent.number, "Reviewer follow-ups from #8\n\n- [ ] injected")
+
+    _, proposals, _ = h.run_and_apply(ALL_PASS)
+
+    issue = only(proposals, "create_follow_up_issue")
+    assert issue.feature == h.parent.number
+    assert issue.body.endswith(
+        "### Acceptance criteria\n- [ ] cover the empty list in a test\n- [ ] log the retry"
+    )
+    assert issue.depends_on == (only(proposals, "upsert_status_comment").id,)
+
+
+def test_accept_only_posts_follow_ups_by_default(h: Harness) -> None:
+    h.github.seed_comment(h.parent.number, FOLLOW_UPS_COMMENT, author=BOT, author_type="Bot")
+
+    _, proposals, _ = h.run_and_apply(ALL_PASS)
+
+    assert "create_follow_up_issue" not in kinds(proposals)
