@@ -56,10 +56,7 @@ component, the Applier, which re-checks everything the agents produced before it
 Inside one work job, the build loop runs rounds until the reviewer approves or the fix budget
 runs out:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/build-loop-dark.svg">
-  <img alt="Flowchart: the developer agent, then the checks, then the reviewer agent; failed checks or requested changes start a fix round while max_fixes and the time budget last; the loop ends approved with a ready PR, needing a human with a draft PR, or in error when the agent fails." src="docs/images/build-loop.svg" width="960">
-</picture>
+<img alt="Flowchart: the developer agent, then the checks, then the reviewer agent; failed checks or requested changes start a fix round while max_fixes and the time budget last; the loop ends approved with a ready PR, needing a human with a draft PR, or in error when the agent fails." src="docs/images/build-loop-dark.svg" width="960">
 
 ## Commands
 
@@ -288,10 +285,7 @@ the call's title and model, for example `[review #12 round 2 · chatgpt-6.2-sol]
 tests/test_api.py`, so the developer, reviewer and repair calls of each round can be told
 apart.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/agent-call-dark.svg">
-  <img alt="Sequence: a prwright step sends an agent request to the OpenCode engine, which restores trusted config and starts opencode run; for each model step OpenCode calls LiteLLM and emits an NDJSON event that the engine logs live; on exit the engine returns an agent result, and the step may send one repair prompt in the same session." src="docs/images/agent-call.svg" width="960">
-</picture>
+<img alt="Sequence: a prwright step sends an agent request to the OpenCode engine, which restores trusted config and starts opencode run; for each model step OpenCode calls LiteLLM and emits an NDJSON event that the engine logs live; on exit the engine returns an agent result, and the step may send one repair prompt in the same session." src="docs/images/agent-call-dark.svg" width="960">
 
 **Rules of thumb.** Do not edit `plan:*`, `ai:*` or `agent:*` labels by hand, apart from
 `ai:stop`. Do not push to `agent/issue-<n>` while a run for that issue is queued.
