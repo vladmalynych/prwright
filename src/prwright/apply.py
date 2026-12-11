@@ -50,7 +50,13 @@ from prwright.gates import parse_agent_branch
 from prwright.git import GitRepo
 from prwright.github.port import GitHubPort
 from prwright.labels import LabelChange, desired_issue_labels, diff_labels
-from prwright.markers import BRIEF_MARKER, Label, slice_marker, validation_marker
+from prwright.markers import (
+    BRIEF_MARKER,
+    Label,
+    follow_ups_marker,
+    slice_marker,
+    validation_marker,
+)
 from prwright.models import Comment, Issue
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import (
@@ -59,6 +65,7 @@ from prwright.proposals import (
     CloseIssue,
     ConvertToDraft,
     CreateFixSlice,
+    CreateFollowUpIssue,
     CreateSlices,
     Dispatch,
     MarkReady,
@@ -78,7 +85,7 @@ from prwright.proposals import (
     UpsertStatusComment,
 )
 from prwright.secrets import SecretScanner
-from prwright.state import BotState, BriefInfo, Phase, PrInfo, Role, SliceRef, utcnow
+from prwright.state import Approval, BotState, BriefInfo, Phase, PrInfo, Role, SliceRef, utcnow
 from prwright.status import StatusStore
 
 log = logging.getLogger("prwright.apply")
@@ -199,7 +206,7 @@ class TextGate:
                 for s in p.slices
             )
             return p.model_copy(update={"slices": slices})
-        if isinstance(p, CreateFixSlice):
+        if isinstance(p, CreateFixSlice | CreateFollowUpIssue):
             return p.model_copy(
                 update={"title": self.text(p.title, p.id), "body": self.text(p.body, p.id)}
             )
@@ -342,6 +349,7 @@ class Applier:
             "project_labels": self._project_labels,
             "create_slices": self._create_slices,
             "create_fix_slice": self._create_fix_slice,
+            "create_follow_up_issue": self._create_follow_up_issue,
             "close_issue": self._close_issue,
             "push_branch": self._push_branch,
             "open_pr": self._open_pr,
@@ -530,6 +538,43 @@ class Applier:
         if issue.number not in state.validation.fix_slices:
             state.validation.fix_slices.append(issue.number)
         self._save(state, revision)
+        return {"issue": issue.number}
+
+    def _create_follow_up_issue(self, p: CreateFollowUpIssue) -> dict[str, Any]:
+        """Open the issue that builds `feature`'s follow-ups, approved as the feature was.
+
+        Found again by marker, so a repeated apply neither duplicates it nor re-dispatches
+        a brief that already started. The issue's own follow-ups are only posted.
+        """
+        feature = self._store.load(p.feature)
+        if feature is None or feature.state.approved is None:
+            raise GateRejection(f"create_follow_up_issue: #{p.feature} is not an approved feature")
+        if feature.state.follow_ups_of is not None:
+            raise GateRejection(f"create_follow_up_issue: #{p.feature} already builds follow-ups")
+        marker = follow_ups_marker(p.feature)
+        issue = next((i for i in self._github.list_open_issues() if marker in i.body), None)
+        if issue is None:
+            issue = self._create_task(
+                title=self._cap_title(p.title),
+                body=f"{p.body}\n\n{marker}",
+                type_name=self._ctx.config.cascade.fix_issue_type,
+            )
+        if self._store.load(issue.number) is not None:
+            return {"issue": issue.number}
+        state = BotState(
+            issue=issue.number,
+            role=Role.SINGLE,
+            approved=Approval(by=feature.state.approved.by, at=utcnow()),
+            follow_ups_of=p.feature,
+        )
+        state.move_to(Phase.PLANNING, by=self._actor)
+        self._save(state, None, f"approved automatically (follow-ups of #{p.feature})")
+        project_issue_labels(self._github, self._store, issue.number)
+        ref = self._ctx.config.repository.default_branch
+        self._dispatcher.dispatch("agent-brief.yml", ref, {"issue": str(issue.number)})
+        self._github.create_comment(
+            p.feature, f"The open reviewer follow-ups are built in #{issue.number}."
+        )
         return {"issue": issue.number}
 
     def _create_task(self, *, title: str, body: str, type_name: str) -> Issue:

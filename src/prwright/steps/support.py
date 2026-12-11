@@ -5,7 +5,9 @@
 * `BriefLookup` finds the current brief of an issue with the single rule of README 5.3.
 * `ProposalBuilder` adds the proposals every apply needs: status patches, halts,
   label projections and advance dispatches (README 3.6, 6.2-6.6).
-* `post_follow_ups` carries a merged PR's reviewer follow-ups to its feature issue.
+* `post_follow_ups` carries a merged PR's reviewer follow-ups to its feature issue;
+  `open_follow_ups` reads back the unticked ones and `build_follow_ups` proposes the
+  issue that builds them (`cascade.follow_ups: build`).
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from prwright.engines.opencode_cli import TrustedControls
 from prwright.markers import BRIEF_MARKER, LEGACY_BRIEF_MARKER
 from prwright.models import Comment
 from prwright.proposals import (
+    CreateFollowUpIssue,
     Dispatch,
     PostReportComment,
     ProjectLabels,
@@ -231,6 +234,7 @@ class ProposalBuilder:
 #: Stored follow-up text per PR; the comment links the PR for anything cut.
 FOLLOW_UPS_STATE_CHARS = 4000
 _FOLLOW_UP_PREFIX = "- [FOLLOW-UP] "
+_FOLLOW_UPS_HEADER = "Reviewer follow-ups from #"
 
 
 def post_follow_ups(
@@ -251,12 +255,76 @@ def post_follow_ups(
         return None
     items = "\n".join(f"- [ ] {item.removeprefix(_FOLLOW_UP_PREFIX)}" for item in follow_ups)
     body = (
-        f"Reviewer follow-ups from #{pr}, now merged. They did not block the merge and "
+        f"{_FOLLOW_UPS_HEADER}{pr}, now merged. They did not block the merge and "
         "nothing builds them: open one as a new issue to have it built, or tick it off "
         f"here. The full review is in #{pr}.\n\n{items}\n"
     )
     return proposals.add(
         PostReportComment(
             id=proposals.next_id(), issue=feature, body=body, depends_on=tuple(depends_on)
+        )
+    )
+
+
+def open_follow_ups(comments: Sequence[Comment], bot_login: str) -> list[str]:
+    """The unticked items of the bot's own follow-up comments, one line each.
+
+    Only comments the bot wrote count; the owner skips an item by ticking it.
+    """
+    groups: list[list[str]] = []
+    for comment in comments:
+        if comment.author != bot_login or not comment.body.startswith(_FOLLOW_UPS_HEADER):
+            continue
+        current: list[str] | None = None
+        for line in comment.body.splitlines():
+            if line.startswith("- [ ] "):
+                current = [line.removeprefix("- [ ] ")]
+                groups.append(current)
+            elif current is not None and line[:1].isspace() and line.strip():
+                current.append(line)
+            else:
+                current = None  # a ticked item, or the end of the list
+    return [_one_line(group) for group in groups]
+
+
+def merged_follow_ups(follow_ups: Sequence[str]) -> list[str]:
+    """The follow-ups of a PR's last review (`state.pr.follow_ups`), one line each."""
+    return [_one_line(item.removeprefix(_FOLLOW_UP_PREFIX).splitlines()) for item in follow_ups]
+
+
+def _one_line(lines: Sequence[str]) -> str:
+    return " ".join(line.strip() for line in lines if line.strip())
+
+
+def build_follow_ups(
+    ctx: RunContext,
+    proposals: ProposalSet,
+    feature: int,
+    state: BotState,
+    items: Sequence[str],
+    *,
+    depends_on: Sequence[str] = (),
+) -> str | None:
+    """Propose the issue that builds `feature`'s open follow-ups, when configured.
+
+    Never for an issue that itself builds follow-ups, so the chain stops after one.
+    Each item becomes one issue criterion, so the brief must cover all of them (V-BRIEF-8).
+    """
+    if ctx.config.cascade.follow_ups != "build" or state.follow_ups_of is not None or not items:
+        return None
+    title = ctx.github.get_issue(feature).title
+    criteria = "\n".join(f"- [ ] {item}" for item in items)
+    body = (
+        f"Reviewer follow-ups raised while #{feature} was built. They did not block its pull "
+        "requests; each one below is an acceptance criterion of this issue.\n\n"
+        f"### Acceptance criteria\n{criteria}"
+    )
+    return proposals.add(
+        CreateFollowUpIssue(
+            id=proposals.next_id(),
+            feature=feature,
+            title=f"Follow-ups for #{feature}: {title}",
+            body=body,
+            depends_on=tuple(depends_on),
         )
     )

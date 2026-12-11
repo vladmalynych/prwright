@@ -167,6 +167,8 @@ class BotState(_Model):
     ci_fixes: int = 0  # fix rounds started by a failed CI run (README 6.8)
     validation: Validation = Field(default_factory=Validation)
     halted: Halt | None = None
+    #: Set on an issue prwright opened to build `#n`'s follow-ups: its own are only posted.
+    follow_ups_of: int | None = None
     sanitizer: SanitizerCounts = Field(default_factory=SanitizerCounts)
     history: list[Transition] = Field(default_factory=list)
 

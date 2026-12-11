@@ -24,6 +24,10 @@ def slice_marker(parent: int, k: int, n: int) -> str:
     return f"<!-- prwright:slice v1 parent={parent} k={k} n={n} -->"
 
 
+def follow_ups_marker(feature: int) -> str:
+    return f"<!-- prwright:follow-ups v1 of={feature} -->"
+
+
 def validation_marker(round_: int) -> str:
     return f"<!-- prwright:validation v1 round={round_} -->"
 

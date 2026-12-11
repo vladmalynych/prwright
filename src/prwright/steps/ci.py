@@ -34,7 +34,12 @@ from prwright.proposals import (
 )
 from prwright.snapshot import SnapshotBuilder
 from prwright.state import BotState, HaltReason, Phase, utcnow
-from prwright.steps.support import ProposalBuilder, post_follow_ups
+from prwright.steps.support import (
+    ProposalBuilder,
+    build_follow_ups,
+    merged_follow_ups,
+    post_follow_ups,
+)
 
 log = logging.getLogger("prwright.steps.ci")
 
@@ -151,6 +156,9 @@ class CiStep:
         )
         if parent is not None:
             out.advance(parent, depends_on=(status,))
+        else:  # a single issue is done once merged; a split feature at its acceptance
+            items = merged_follow_ups(state.pr.follow_ups)
+            build_follow_ups(self._ctx, out.set, issue, state, items, depends_on=(merge,))
         return None
 
     # --- CI failed -----------------------------------------------------------------------

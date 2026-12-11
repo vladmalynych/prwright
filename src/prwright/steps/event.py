@@ -16,7 +16,7 @@ from prwright.proposals import (
     UpsertStatusComment,
 )
 from prwright.state import Role, utcnow
-from prwright.steps.support import post_follow_ups
+from prwright.steps.support import build_follow_ups, merged_follow_ups, post_follow_ups
 
 log = logging.getLogger("prwright.steps.event")
 
@@ -118,4 +118,7 @@ class EventStep:
             acted = True
         if post_follow_ups(out, feature, pull.number, pr_info.follow_ups):
             acted = True
+            if feature == number and loaded is not None:
+                items = merged_follow_ups(pr_info.follow_ups)
+                build_follow_ups(self._ctx, out, number, loaded.state, items)
         return acted

@@ -163,6 +163,10 @@ class CascadeConfig(_Section):
     # Approve a new top-level issue the owner opens, as if they had commented /ai-implement.
     auto_approve: bool = False
     fix_issue_type: str = "Task"
+    # Reviewer follow-ups are posted on the feature issue when a PR merges. `build` also
+    # opens one approved "Follow-ups for #n" issue from the unticked ones once the feature
+    # is accepted (a single issue: once its PR merges). Its own follow-ups are only posted.
+    follow_ups: Literal["post", "build"] = "post"
 
 
 class CiConfig(_Section):

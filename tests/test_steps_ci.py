@@ -18,9 +18,10 @@ from prwright.models import PullRequest, WorkflowRun
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import MergePr, ProposalSet
 from prwright.secrets import SecretScanner
-from prwright.state import BotState, HaltReason, Phase, PrInfo, Role, RunInfo
+from prwright.state import Approval, BotState, HaltReason, Phase, PrInfo, Role, RunInfo
 from prwright.steps.ci import CiStep
 from prwright.steps.event import EventStep
+from prwright.steps.support import ProposalBuilder, build_follow_ups
 
 NOW = datetime(2026, 12, 2, tzinfo=UTC)
 READY = "agent:ready-for-human"
@@ -436,3 +437,95 @@ def test_an_owner_merge_posts_the_follow_ups(ctx: RunContext, gh: FakeGitHub) ->
 
     assert "tick_criteria" not in kinds(proposals)  # nothing proved without an approval
     assert len(follow_up_comments(gh, issue)) == 1
+
+
+# --- building follow-ups (cascade.follow_ups: build) --------------------------------------
+
+
+def build_ctx(gh: FakeGitHub, tmp_path: Path) -> RunContext:
+    config = Config.model_validate(
+        {
+            "schema_version": 1,
+            "repository": {"owner": "owner"},
+            "ci": {"workflow": "CI", "auto_merge": True},
+            "cascade": {"follow_ups": "build"},
+        }
+    )
+    return RunContext(config=config, github=gh, repo="owner/repo", workdir=tmp_path, run_id=500)
+
+
+def approved_with_follow_ups(ctx: RunContext, issue: int, **fields: Any) -> None:
+    state = state_of(ctx, issue)
+    assert state.pr is not None
+    state.pr.follow_ups = list(FOLLOW_UPS)
+    state.approved = Approval(by="owner", at=NOW)
+    for name, value in fields.items():
+        setattr(state, name, value)
+    ctx.store.save(state, expected_revision=state.revision)
+
+
+def test_build_mode_opens_one_approved_follow_ups_issue(gh: FakeGitHub, tmp_path: Path) -> None:
+    ctx = build_ctx(gh, tmp_path)
+    issue, pr = agent_pr(ctx, gh)
+    approved_with_follow_ups(ctx, issue)
+
+    apply(ctx, CiStep(ctx).handle(ci_event(gh, pr)))
+
+    [new] = [i for i in gh.issues.values() if i.title.startswith("Follow-ups for")]
+    assert new.title == f"Follow-ups for #{issue}: Work"
+    assert "### Acceptance criteria\n- [ ] cover the empty list in a test\n" in new.body
+    assert "ping `@someone`" in new.body
+    state = state_of(ctx, new.number)
+    assert (state.role, state.follow_ups_of, state.phase) == (Role.SINGLE, issue, Phase.PLANNING)
+    assert state.approved is not None and state.approved.by == "owner"
+    assert ("agent-brief.yml", {"issue": str(new.number)}) in gh.dispatches
+    assert any(f"built in #{new.number}" in c.body for n, c in gh.comments.values() if n == issue)
+
+
+def test_a_slice_only_posts_its_follow_ups(gh: FakeGitHub, tmp_path: Path) -> None:
+    ctx = build_ctx(gh, tmp_path)
+    parent = gh.seed_issue("Feature").number
+    ctx.store.save(BotState(issue=parent, role=Role.PARENT, phase=Phase.ADVANCING))
+    issue, pr = agent_pr(ctx, gh, parent=parent)
+    approved_with_follow_ups(ctx, issue)
+
+    proposals = CiStep(ctx).handle(ci_event(gh, pr))
+
+    assert "create_follow_up_issue" not in kinds(proposals)  # built at the acceptance
+
+
+def test_follow_ups_of_follow_ups_are_only_posted(gh: FakeGitHub, tmp_path: Path) -> None:
+    ctx = build_ctx(gh, tmp_path)
+    issue, pr = agent_pr(ctx, gh)
+    approved_with_follow_ups(ctx, issue, follow_ups_of=1)
+
+    proposals = CiStep(ctx).handle(ci_event(gh, pr))
+
+    assert "create_follow_up_issue" not in kinds(proposals)
+    assert "post_report_comment" in kinds(proposals)
+
+
+def test_a_repeated_apply_opens_and_briefs_the_issue_once(gh: FakeGitHub, tmp_path: Path) -> None:
+    ctx = build_ctx(gh, tmp_path)
+    issue, _ = agent_pr(ctx, gh)
+    approved_with_follow_ups(ctx, issue)
+
+    for _ in range(2):
+        out = ProposalBuilder("ci", ctx.run_id, {"issue": issue})
+        build_follow_ups(ctx, out.set, issue, state_of(ctx, issue), ["one"])
+        apply(ctx, out.set)
+
+    assert len([i for i in gh.issues.values() if i.title.startswith("Follow-ups")]) == 1
+    assert len([d for d in gh.dispatches if d[0] == "agent-brief.yml"]) == 1
+
+
+def test_an_unapproved_feature_gets_no_follow_ups_issue(gh: FakeGitHub, tmp_path: Path) -> None:
+    ctx = build_ctx(gh, tmp_path)
+    issue, _ = agent_pr(ctx, gh)
+    out = ProposalBuilder("ci", ctx.run_id, {"issue": issue})
+    build_follow_ups(ctx, out.set, issue, state_of(ctx, issue), ["one"])
+
+    report = applier(ctx).apply(out.set)
+
+    assert report.failed
+    assert not [i for i in gh.issues.values() if i.title.startswith("Follow-ups")]

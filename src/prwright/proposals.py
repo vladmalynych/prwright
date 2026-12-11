@@ -72,6 +72,15 @@ class CreateFixSlice(_Proposal):
     body: str
 
 
+class CreateFollowUpIssue(_Proposal):
+    """One top-level issue that builds the open reviewer follow-ups of `feature`."""
+
+    kind: Literal["create_follow_up_issue"] = "create_follow_up_issue"
+    feature: int
+    title: str
+    body: str
+
+
 class CloseIssue(_Proposal):
     kind: Literal["close_issue"] = "close_issue"
     issue: int
@@ -164,6 +173,7 @@ Proposal = Annotated[
     | ProjectLabels
     | CreateSlices
     | CreateFixSlice
+    | CreateFollowUpIssue
     | CloseIssue
     | PushBranch
     | OpenPr
@@ -187,6 +197,7 @@ KIND_CAPS: dict[str, int | None] = {
     "project_labels": 4,
     "create_slices": 1,
     "create_fix_slice": 1,
+    "create_follow_up_issue": 1,
     "close_issue": 1,
     "push_branch": 1,
     "open_pr": 1,
