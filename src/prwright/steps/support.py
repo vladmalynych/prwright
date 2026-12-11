@@ -2,9 +2,9 @@
 
 * `AgentCaller` builds `AgentRequest`s from `agents.<role>` and records rounds.
 * `snapshot_controls` takes the trusted-controls snapshot before the first agent call.
-* `BriefLookup` finds the current brief of an issue with the single rule of README 5.3.
+* `BriefLookup` finds the current brief of an issue with the single rule of SPEC 5.3.
 * `ProposalBuilder` adds the proposals every apply needs: status patches, halts,
-  label projections and advance dispatches (README 3.6, 6.2-6.6).
+  label projections and advance dispatches (SPEC 3.6, 6.2-6.6).
 * `post_follow_ups` carries a merged PR's reviewer follow-ups to its feature issue;
   `open_follow_ups` reads back the unticked ones and `build_follow_ups` proposes the
   issue that builds them (`cascade.follow_ups: build`).
@@ -38,12 +38,12 @@ from prwright.state import BotState, HaltReason, Role, utcnow
 from prwright.steps.artifacts import RoundPhase, RoundRecord
 
 ADVANCE_WORKFLOW = "agent-advance.yml"
-#: Legacy brief author accepted until migration step 8 (README 5.3).
+#: Legacy brief author accepted until migration step 8 (SPEC 5.3).
 LEGACY_BRIEF_AUTHOR = "github-actions[bot]"
 
 
 def snapshot_controls(engine: AgentEngine, repo: Path) -> None:
-    """Snapshot the trusted controls of `repo` (README 3.7, 6.4 setup).
+    """Snapshot the trusted controls of `repo` (SPEC 3.7, 6.4 setup).
 
     Must run on the default-branch checkout, before any PR head is checked out and
     before the first agent call. Engines without trusted controls (the `FakeEngine`)
@@ -63,7 +63,7 @@ class AgentCall:
 
 
 class AgentCaller:
-    """Runs one configured agent and times it (README 3.5, 5.11 `rounds`)."""
+    """Runs one configured agent and times it (SPEC 3.5, 5.11 `rounds`)."""
 
     def __init__(self, engine: AgentEngine, agent: AgentConfig, workdir: Path) -> None:
         self._engine = engine
@@ -110,7 +110,7 @@ class AgentCaller:
 
 
 def repair_prompt(reason: str) -> str:
-    """The one re-prompt a contract violation gets, in the same session (README 5.3-5.8)."""
+    """The one re-prompt a contract violation gets, in the same session (SPEC 5.3-5.8)."""
     return (
         f"Your previous output broke the output contract: {reason}. "
         "Reply again with the complete corrected output only, with no commentary."
@@ -123,7 +123,7 @@ def acceptance_items(brief_text: str) -> list[str]:
 
 
 class BriefLookup:
-    """README 5.3: `state.brief.comment_id` first, then the newest trusted marked comment."""
+    """SPEC 5.3: `state.brief.comment_id` first, then the newest trusted marked comment."""
 
     def __init__(self, ctx: RunContext) -> None:
         self._ctx = ctx
@@ -155,7 +155,7 @@ def load_state(ctx: RunContext, issue: int, role: Role = Role.SINGLE) -> BotStat
 
 
 def halt_patch(reason: HaltReason, detail: str) -> dict[str, Any]:
-    """The state patch that halts an issue (README 4.3 `halted`)."""
+    """The state patch that halts an issue (SPEC 4.3 `halted`)."""
     return {
         "halted": {
             "reason": reason.value,

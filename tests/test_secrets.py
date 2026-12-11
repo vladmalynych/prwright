@@ -1,4 +1,4 @@
-"""Secret scanning (README 8.7 a, b), including R18 and R24."""
+"""Secret scanning (SPEC 8.7 a, b), including R18 and R24."""
 
 from __future__ import annotations
 

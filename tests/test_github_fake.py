@@ -1,4 +1,4 @@
-"""FakeGitHub behaves like the port promises (README 3.5)."""
+"""FakeGitHub behaves like the port promises (SPEC 3.5)."""
 
 from __future__ import annotations
 

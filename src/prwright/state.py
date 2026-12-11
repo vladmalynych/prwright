@@ -1,4 +1,4 @@
-"""`BotState` and its codec for the hidden block in the status comment (README 4.2-4.3).
+"""`BotState` and its codec for the hidden block in the status comment (SPEC 4.2-4.3).
 
 The state is the single source of truth for orchestration. Labels are derived
 from it (see `labels.py`). The codec never guesses: a block it cannot decode
@@ -68,7 +68,7 @@ class HaltReason(StrEnum):
 
     @property
     def clears_automatically(self) -> bool:
-        """Both clear once no draft agent PR remains (README 6.3, 6.8)."""
+        """Both clear once no draft agent PR remains (SPEC 6.3, 6.8)."""
         return self in (HaltReason.PR_NEEDS_HUMAN, HaltReason.CI_FAILED)
 
 
@@ -164,7 +164,7 @@ class BotState(_Model):
     run: RunInfo | None = None
     pr: PrInfo | None = None
     fix_cycles: int = 0
-    ci_fixes: int = 0  # fix rounds started by a failed CI run (README 6.8)
+    ci_fixes: int = 0  # fix rounds started by a failed CI run (SPEC 6.8)
     validation: Validation = Field(default_factory=Validation)
     halted: Halt | None = None
     #: Set on an issue prwright opened to build `#n`'s follow-ups: its own are only posted.

@@ -1,4 +1,4 @@
-"""`reconcile`: the scheduled sweep that repairs drift (README 6.7).
+"""`reconcile`: the scheduled sweep that repairs drift (SPEC 6.7).
 
 For every managed open issue it re-projects labels, ends runs whose workflow run is
 gone (R4, R9), and advances approved parents that are not halted (R10).

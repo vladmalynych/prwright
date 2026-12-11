@@ -1,4 +1,4 @@
-"""`implement run` (the build loop, README 6.4) and `implement apply` (publish, README 6.5).
+"""`implement run` (the build loop, SPEC 6.4) and `implement apply` (publish, SPEC 6.5).
 
 `ImplementLoop.run` executes in the work job without a write token. It drives the
 developer, the checks and the reviewer, and writes a checkpoint (`run.json`,
@@ -62,7 +62,7 @@ from prwright.steps.support import (
     snapshot_controls,
 )
 
-# Fixed notes of README 6.4.
+# Fixed notes of SPEC 6.4.
 TIMEOUT_NOTE = "Developer timed out; its partial changes go to checks and review."
 INCOMPLETE_NOTE = (
     "Developer did not finish (step limit or no final answer); "
@@ -80,7 +80,7 @@ REPORT_MARKER_PREFIX = "<!-- prwright:report v1"
 
 
 class ImplementLoop:
-    """The build loop of README 6.4 (escalation is out of MVP scope)."""
+    """The build loop of SPEC 6.4 (escalation is out of MVP scope)."""
 
     def __init__(
         self,
@@ -109,7 +109,7 @@ class ImplementLoop:
         """Run the loop for `issue` (or a fix on `pr`) and return the final `run.json`.
 
         A fix is driven by the owner's `/ai-fix` comment, or by `ci_run`: the failed CI run
-        of the PR's head, whose failed-job logs the developer gets (README 6.8).
+        of the PR's head, whose failed-job logs the developer gets (SPEC 6.8).
         """
         if out_dir.resolve().is_relative_to(self._git.path.resolve()):
             raise ValueError("out_dir must be outside the working copy: `git add -A` stages it")
@@ -128,7 +128,7 @@ class ImplementLoop:
             max_fixes=cfg.loop.max_fixes if max_fixes is None else max_fixes,
         )
         artifacts = RunArtifacts(out_dir)
-        artifacts.checkpoint(record, patch=b"", report="")  # seed: result=error (README 5.11)
+        artifacts.checkpoint(record, patch=b"", report="")  # seed: result=error (SPEC 5.11)
 
         # Snapshot trusted controls from the default branch BEFORE any PR head checkout.
         snapshot_controls(self._engine, self._git.path)
@@ -169,7 +169,7 @@ class ImplementLoop:
         return None
 
     def _pr_problem(self, pull: PullRequest, issue: int) -> str | None:
-        """The `/ai-fix` guard (README 5.10 Base, 6.4 setup)."""
+        """The `/ai-fix` guard (SPEC 5.10 Base, 6.4 setup)."""
         if not pull.is_open:
             return "the PR is not open"
         if parse_agent_branch(pull.head_branch) != issue:
@@ -191,7 +191,7 @@ class ImplementLoop:
 
 
 class _Inputs:
-    """Writes the developer and reviewer attachments of README 5.6 and 5.7."""
+    """Writes the developer and reviewer attachments of SPEC 5.6 and 5.7."""
 
     def __init__(self, ctx: RunContext, directory: Path, issue: int) -> None:
         self._ctx = ctx
@@ -234,7 +234,7 @@ class _Inputs:
         return self.write(f"review-{n}.md", text)
 
     def request_file(self, pull: PullRequest, request_comment: int | None) -> Path:
-        """The `/ai-fix` request file (README 5.6, [Changed])."""
+        """The `/ai-fix` request file (SPEC 5.6, [Changed])."""
         comments = self._ctx.github.list_comments(pull.number)
         request = DEFAULT_FIX_REQUEST
         trusted = self.sanitizer.filter_comments([c for c in comments if c.id == request_comment])
@@ -248,7 +248,7 @@ class _Inputs:
         )
 
     def ci_request_file(self, pull: PullRequest, run: WorkflowRun) -> Path:
-        """The request of a CI-driven fix: the failed jobs' log tails (README 6.8).
+        """The request of a CI-driven fix: the failed jobs' log tails (SPEC 6.8).
 
         The log is output of the agent's own code, so it is untrusted like the issue: it
         loses invisible characters and is capped, and the prompt says so.
@@ -282,7 +282,7 @@ def _strip_command(text: str) -> str:
 
 
 class _LoopRun:
-    """The mutable state of one loop execution (README 6.4 `state:` line)."""
+    """The mutable state of one loop execution (SPEC 6.4 `state:` line)."""
 
     def __init__(
         self,
@@ -522,7 +522,7 @@ class _LoopRun:
 
 
 class ImplementApply:
-    """Publishes a build-loop checkpoint (README 6.5) as a `ProposalSet`."""
+    """Publishes a build-loop checkpoint (SPEC 6.5) as a `ProposalSet`."""
 
     def __init__(self, ctx: RunContext, gate: PatchGate, scanner: SecretScanner) -> None:
         self._ctx = ctx
@@ -578,7 +578,7 @@ class ImplementApply:
         record.gates = GatesSummary.from_report(gate, secret_hits)
         artifacts.write_run(record)
 
-        if secret_hits:  # fail closed: nothing derived from agent text (README 6.5, R18)
+        if secret_hits:  # fail closed: nothing derived from agent text (SPEC 6.5, R18)
             return out.fail(
                 HaltReason.SECRET_DETECTED,
                 f"{secret_hits} secret hit(s) in the run",
@@ -614,7 +614,7 @@ class ImplementApply:
         return out.set
 
     def _report_comment(self, record: RunRecord, report: str, pr: int | None) -> str:
-        """A `report v1` comment (README 5.6, 5.9). `pr=0` marks a report on the issue."""
+        """A `report v1` comment (SPEC 5.6, 5.9). `pr=0` marks a report on the issue."""
         return (
             f"{record.result_text()}\n### Agent report\n"
             f"{self._neutralizer.blockquote(report.strip() or '—')}\n\n"
@@ -623,7 +623,7 @@ class ImplementApply:
 
 
 class _Publish:
-    """Builds the proposals of each README 6.5 outcome for one issue."""
+    """Builds the proposals of each SPEC 6.5 outcome for one issue."""
 
     def __init__(
         self, ctx: RunContext, out: ProposalBuilder, issue: int, parent: int | None
@@ -656,7 +656,7 @@ class _Publish:
         return self.set
 
     def empty_patch(self, record: RunRecord, report: str, pull: PullRequest | None) -> ProposalSet:
-        """Nothing to publish: post the report where the owner will see it (README 6.5)."""
+        """Nothing to publish: post the report where the owner will see it (SPEC 6.5)."""
         result = "needs-human" if record.result == "approved" else record.result
         self._out.report(pull.number if pull else self._issue, report)
         if pull is not None and not pull.draft:
@@ -735,7 +735,7 @@ class _Publish:
         if approved and pull.draft:
             self.set.add(MarkReady(id=self.set.next_id(), pr=pull.number, depends_on=(updated,)))
         elif not approved and not pull.draft:
-            # Like a new PR, a fixed PR the reviewer did not approve is a draft (README 6.5).
+            # Like a new PR, a fixed PR the reviewer did not approve is a draft (SPEC 6.5).
             self.set.add(
                 ConvertToDraft(id=self.set.next_id(), pr=pull.number, depends_on=(updated,))
             )

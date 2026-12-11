@@ -1,4 +1,4 @@
-"""`FakeEngine`: a scripted `AgentEngine` for tests (README 3.5).
+"""`FakeEngine`: a scripted `AgentEngine` for tests (SPEC 3.5).
 
 Each `run()` consumes the next script entry. A `FakeStep` writes its file edits into
 the request's workdir and returns a canned result; a callable gets the request and

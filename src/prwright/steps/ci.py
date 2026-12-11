@@ -1,4 +1,4 @@
-"""`ci`: react to the CI workflow finishing on an agent PR (README 6.8).
+"""`ci`: react to the CI workflow finishing on an agent PR (SPEC 6.8).
 
 The trigger is a `workflow_run: completed` event of `ci.workflow`. The step acts only on
 the open, same-repo agent PR whose head is exactly the commit CI ran on, and only while
@@ -48,7 +48,7 @@ IMPLEMENT_WORKFLOW = "agent-implement.yml"
 
 
 class CiStep:
-    """Merges, re-runs or fixes an agent PR after its CI run (README 6.8)."""
+    """Merges, re-runs or fixes an agent PR after its CI run (SPEC 6.8)."""
 
     def __init__(self, ctx: RunContext) -> None:
         self._ctx = ctx
@@ -98,7 +98,7 @@ class CiStep:
         cascade = parent.number if parent is not None else issue
         cascade_state = state if cascade == issue else self._state(cascade)
         halt = cascade_state.halted if cascade_state is not None else None
-        # A draft-PR halt clears once the owner marks this PR ready (README 6.3).
+        # A draft-PR halt clears once the owner marks this PR ready (SPEC 6.3).
         if halt is not None and not (halt.auto_clear and not pull.draft):
             return f"#{cascade} is halted ({halt.reason.value})"
 

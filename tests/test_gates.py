@@ -1,4 +1,4 @@
-"""PatchGate, PushGuard and branch parsing (README 6.5, 8.4; R7, R19, R21)."""
+"""PatchGate, PushGuard and branch parsing (SPEC 6.5, 8.4; R7, R19, R21)."""
 
 from __future__ import annotations
 

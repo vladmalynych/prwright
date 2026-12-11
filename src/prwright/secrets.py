@@ -1,4 +1,4 @@
-"""Secret scanning of agent text and patches (README 8.7 a and b).
+"""Secret scanning of agent text and patches (SPEC 8.7 a and b).
 
 gitleaks (8.7 c) runs as a separate process and is not part of this module.
 Hit descriptions never contain the secret itself.
@@ -39,7 +39,7 @@ class SecretScanner:
         return hits
 
     def assert_clean(self, text: str, *, what: str = "text") -> None:
-        """Fail closed on any hit (README 8.7: halt with `secret_detected`)."""
+        """Fail closed on any hit (SPEC 8.7: halt with `secret_detected`)."""
         hits = self.find(text)
         if hits:
             raise GateRejection(f"secret_detected in {what}: " + "; ".join(hits))

@@ -1,4 +1,4 @@
-"""`event`: issues opened, reopened and closed (README 6.1)."""
+"""`event`: issues opened, reopened and closed (SPEC 6.1)."""
 
 from __future__ import annotations
 

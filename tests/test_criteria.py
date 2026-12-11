@@ -1,4 +1,4 @@
-"""Acceptance criteria helpers (README 5.3, V-BRIEF-8, tick on merge)."""
+"""Acceptance criteria helpers (SPEC 5.3, V-BRIEF-8, tick on merge)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Acceptance criteria across the issue, the brief, the review and the merge (README 5.3, 5.7).
+"""Acceptance criteria across the issue, the brief, the review and the merge (SPEC 5.3, 5.7).
 
 * The issue lists its criteria as bullets under an `Acceptance criteria` heading.
 * Each brief criterion `- [ ] AC-n: <text> (issue 1, 3)` names the issue criteria it
@@ -22,7 +22,7 @@ _UNCHECKED = re.compile(r"^(\s*[-*] )\[ \]( )")
 
 
 def issue_criteria(body: str) -> list[str]:
-    """The bullets under the body's `## Acceptance criteria` heading, in order (README 5.1)."""
+    """The bullets under the body's `## Acceptance criteria` heading, in order (SPEC 5.1)."""
     return [text for _, text in _issue_bullets(body.splitlines())]
 
 

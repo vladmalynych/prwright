@@ -1,4 +1,4 @@
-"""Command-line entry point (README 3.4).
+"""Command-line entry point (SPEC 3.4).
 
 The CLI only parses arguments and wires objects together. Work commands
 (`* run`) write artifacts and never hold a write token; apply commands hand a

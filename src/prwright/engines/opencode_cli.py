@@ -1,4 +1,4 @@
-"""`OpenCodeCliEngine`: drives `opencode run` headlessly (README 3.7).
+"""`OpenCodeCliEngine`: drives `opencode run` headlessly (SPEC 3.7).
 
 The engine owns four concerns, each in its own small unit:
 
@@ -38,7 +38,7 @@ _SPAWN_FAILED_RC = -1
 
 
 class TrustedControls:
-    """Keeps agent configuration files equal to the default branch (README 3.7, 8).
+    """Keeps agent configuration files equal to the default branch (SPEC 3.7, 8).
 
     `snapshot` is called once, before any PR head is checked out. `restore` is called
     before every agent call: it replaces each trusted path in the workdir with the
@@ -99,7 +99,7 @@ def _copy_entry(src: Path, dest: Path) -> None:
 
 
 class OpenCodeCliEngine:
-    """`AgentEngine` backed by the `opencode` CLI (README 3.7, R-ENG-1..4)."""
+    """`AgentEngine` backed by the `opencode` CLI (SPEC 3.7, R-ENG-1..4)."""
 
     name = "opencode-cli"
 

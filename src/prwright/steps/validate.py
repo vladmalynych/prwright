@@ -1,4 +1,4 @@
-"""`validate(parent)`: the acceptance check of a finished split (README 6.6, contract 5.8).
+"""`validate(parent)`: the acceptance check of a finished split (SPEC 6.6, contract 5.8).
 
 `ValidateStep.run` executes in the work job without a write token: it runs the
 checks on the default-branch HEAD and the acceptance agent, and writes `report.md`
@@ -81,12 +81,12 @@ class CriteriaSet:
         return [c.id for c in self.parent] + [c.id for s in self.slices for c in s.criteria]
 
 
-#: The parent's criteria, numbered P-AC-n in this order (README 5.1, 5.8).
+#: The parent's criteria, numbered P-AC-n in this order (SPEC 5.1, 5.8).
 parent_acceptance_criteria = issue_criteria
 
 
 class CriteriaCollector:
-    """Numbers the criteria of README 5.8 from the parent body and each slice brief."""
+    """Numbers the criteria of SPEC 5.8 from the parent body and each slice brief."""
 
     def __init__(self, ctx: RunContext) -> None:
         self._ctx = ctx
@@ -111,7 +111,7 @@ class CriteriaCollector:
 
 
 class ValidateStep:
-    """Validates a parent once every slice is merged (README 6.6)."""
+    """Validates a parent once every slice is merged (SPEC 6.6)."""
 
     def __init__(
         self,
@@ -231,7 +231,7 @@ class ValidateStep:
         head: str,
         sanitizer: Sanitizer,
     ) -> str:
-        """The acceptance input file of README 5.8."""
+        """The acceptance input file of SPEC 5.8."""
         cfg = self._ctx.config
         lines = ["## Parent issue", sanitizer.clean_issue_body(parent.body), ""]
         lines += ["### Parent acceptance criteria"]
@@ -361,7 +361,7 @@ class ValidateStep:
         artifacts: RunArtifacts,
         neutralizer: OutputNeutralizer,
     ) -> CreateFixSlice:
-        """One `[fix r]` sub-issue whose ACs are the FAIL criteria (README 5.5, 6.6)."""
+        """One `[fix r]` sub-issue whose ACs are the FAIL criteria (SPEC 5.5, 6.6)."""
         cfg = self._ctx.config
         failures = verdict.failures
         if failures:
@@ -422,7 +422,7 @@ def _validation_comment(
     last_checks: str,
     neutralizer: OutputNeutralizer,
 ) -> str:
-    """The `validation v1` comment with the per-criterion table (README 5.9, 6.6)."""
+    """The `validation v1` comment with the per-criterion table (SPEC 5.9, 6.6)."""
     forced = " (forced: the checks failed)" if verdict.forced_by_checks else ""
     rows = [
         f"| {r.criterion} | {r.outcome} | {_cell(neutralizer.neutralize(r.detail))} |"

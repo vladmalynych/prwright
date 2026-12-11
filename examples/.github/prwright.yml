@@ -1,5 +1,5 @@
 # Minimal prwright configuration. Every section not listed here uses the
-# defaults from README 5.13; run `prwright schema` to see them all.
+# defaults from SPEC 5.13; run `prwright schema` to see them all.
 schema_version: 1
 
 repository:

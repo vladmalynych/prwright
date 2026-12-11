@@ -1,4 +1,4 @@
-"""`advance(target)`: turn the reconciler's decision into proposals (README 6.3).
+"""`advance(target)`: turn the reconciler's decision into proposals (SPEC 6.3).
 
 All decisions live in the pure `Reconciler`; this step only reads a snapshot and
 maps the chosen `Step` onto status patches, labels and one dispatch.
@@ -16,7 +16,7 @@ from prwright.state import Phase, Role, utcnow
 
 
 def halt_patch(step: Halt) -> dict[str, Any]:
-    """State patch that halts the target with `step.reason` (README 4.3)."""
+    """State patch that halts the target with `step.reason` (SPEC 4.3)."""
     return {
         "phase": Phase.HALTED.value,
         "halted": {
@@ -43,7 +43,7 @@ class AdvanceStep:
         step = self._reconciler.plan(snap)
         out = ProposalSet(step="advance", run_id=self._ctx.run_id, target={"issue": target})
 
-        # A clearable halt is cleared on any step that does not halt again (README 6.3).
+        # A clearable halt is cleared on any step that does not halt again (SPEC 6.3).
         base: dict[str, Any] = {}
         if not isinstance(step, Halt) and self._reconciler.halt_clears(snap):
             base["halted"] = None

@@ -1,4 +1,4 @@
-"""The Applier write gate (README 3.6, R-APPLY-1..6, R22)."""
+"""The Applier write gate (SPEC 3.6, R-APPLY-1..6, R22)."""
 
 from __future__ import annotations
 

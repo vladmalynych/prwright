@@ -1,4 +1,4 @@
-"""The `AgentEngine` protocol (README 3.5). Swapping OpenCode for another CLI agent
+"""The `AgentEngine` protocol (SPEC 3.5). Swapping OpenCode for another CLI agent
 means writing one new class that satisfies this protocol."""
 
 from __future__ import annotations

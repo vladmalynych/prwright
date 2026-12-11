@@ -1,4 +1,4 @@
-"""Agent engines (README 3.5, 3.7) and the factory that picks one from the config."""
+"""Agent engines (SPEC 3.5, 3.7) and the factory that picks one from the config."""
 
 from __future__ import annotations
 

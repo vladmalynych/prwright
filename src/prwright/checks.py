@@ -1,4 +1,4 @@
-"""Check runner (README 6.4 "checks", 5.13 `checks` and `setup`).
+"""Check runner (SPEC 6.4 "checks", 5.13 `checks` and `setup`).
 
 Checks run outside the agent, in order, with a minimal environment: PATH and
 HOME, the names in `checks.pass_env`, and the command's own `env`. Secrets are
@@ -126,7 +126,7 @@ class TreeFingerprint:
 
 
 class CheckRunner:
-    """Runs `checks.commands` in order and builds the failure feedback (README 6.4)."""
+    """Runs `checks.commands` in order and builds the failure feedback (SPEC 6.4)."""
 
     def __init__(
         self,
@@ -209,7 +209,7 @@ class CheckRunner:
         return CheckReport(passed=not failing, results=results, feedback=feedback)
 
     def _feedback_block(self, result: CheckResult) -> str:
-        """`\\n<command> (exit <rc>)\\n` followed by the log tail (README 6.4)."""
+        """`\\n<command> (exit <rc>)\\n` followed by the log tail (SPEC 6.4)."""
         status = "timed out" if result.timed_out else f"exit {result.exit_code}"
         tail = _tail(result.log_path, self._config.feedback_tail_lines)
         return f"\n{result.command} ({status})\n{tail}"

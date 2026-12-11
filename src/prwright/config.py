@@ -1,4 +1,4 @@
-"""Typed model of `.github/prwright.yml` (README 5.13).
+"""Typed model of `.github/prwright.yml` (SPEC 5.13).
 
 Every section has defaults matching the spec, so a minimal file only needs
 `schema_version` and `repository`. Unknown keys are rejected (`extra="forbid"`).
@@ -170,7 +170,7 @@ class CascadeConfig(_Section):
 
 
 class CiConfig(_Section):
-    """What `prwright ci` does when the CI workflow finishes on an agent PR (README 6.8)."""
+    """What `prwright ci` does when the CI workflow finishes on an agent PR (SPEC 6.8)."""
 
     # `name:` of the CI workflow whose `workflow_run` events the `ci` step handles.
     workflow: str = "CI"

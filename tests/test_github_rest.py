@@ -1,4 +1,4 @@
-"""GitHubRestClient against httpx.MockTransport (README 3.5, 7.1, 7.6)."""
+"""GitHubRestClient against httpx.MockTransport (SPEC 3.5, 7.1, 7.6)."""
 
 from __future__ import annotations
 
@@ -322,7 +322,7 @@ def test_get_comment_returns_none_when_deleted() -> None:
     assert comment is not None and comment.id == 5
 
 
-# --- CI: runs, logs, merge, draft, branch cleanup (README 6.8) ----------------------------
+# --- CI: runs, logs, merge, draft, branch cleanup (SPEC 6.8) ----------------------------
 
 
 def test_get_run_maps_the_workflow_run() -> None:

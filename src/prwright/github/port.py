@@ -1,4 +1,4 @@
-"""The narrow GitHub interface the bot depends on (README 3.5).
+"""The narrow GitHub interface the bot depends on (SPEC 3.5).
 
 `merge_pr` exists only for the `ci` step with `ci.auto_merge` on, and the Applier checks
 its preconditions again before calling it (R-MERGE-1). Deliberately absent: auto-merge,

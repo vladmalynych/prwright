@@ -1,4 +1,4 @@
-"""ProcessRunner: env isolation, tee, line callback, timeout escalation (README 3.2, 3.7)."""
+"""ProcessRunner: env isolation, tee, line callback, timeout escalation (SPEC 3.2, 3.7)."""
 
 from __future__ import annotations
 
