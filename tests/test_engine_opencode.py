@@ -14,7 +14,13 @@ import pytest
 from prwright.config import Config, EngineConfig
 from prwright.engines import build_engine
 from prwright.engines.base import AgentRequest
-from prwright.engines.opencode_cli import FORBIDDEN_FLAGS, OpenCodeCliEngine, TrustedControls
+from prwright.engines.opencode_cli import (
+    FORBIDDEN_FLAGS,
+    OpenCodeCliEngine,
+    TrustedControls,
+    agent_model,
+    short_model,
+)
 from prwright.engines.opencode_events import OpenCodeEventParser, ParsedRun, describe_error
 from prwright.errors import ConfigError, GateRejection, InfraError
 
@@ -106,6 +112,43 @@ def test_parser_cuts_long_log_lines_and_keeps_twenty_tail_lines() -> None:
         parser.feed(f"noise {i}")
     assert len(parser.summary().tail) == 20
     assert parser.summary().tail[-1] == "noise 29"
+
+
+def test_parser_shows_workdir_paths_relative() -> None:
+    parser = OpenCodeEventParser(workdir="/w/repo/")
+    edit = parser.feed(
+        '{"type":"tool_use","part":{"tool":"edit",'
+        '"state":{"input":{"filePath":"/w/repo/tests/test_api.py"}}}}'
+    )
+    shell = parser.feed(
+        '{"type":"tool_use","part":{"tool":"bash",'
+        '"state":{"input":{"command":"cd /w/repo && pytest -q /w/repo/tests"}}}}'
+    )
+    assert edit == "edit tests/test_api.py"
+    assert shell == "bash pytest -q tests"
+
+
+def test_agent_model_from_frontmatter_then_opencode_json(tmp_path: Path) -> None:
+    assert agent_model(tmp_path, "developer") is None
+    (tmp_path / "opencode.json").write_text(
+        '{"agent": {"developer": {"model": "litellm/local-llamacpp-qwen3.8-27b"}}}',
+        encoding="utf-8",
+    )
+    assert agent_model(tmp_path, "developer") == "litellm/local-llamacpp-qwen3.8-27b"
+    agents = tmp_path / ".opencode" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "developer.md").write_text(
+        "---\ndescription: dev\nmodel: litellm/chatgpt-6.2-sol\n---\nmodel: not this\n",
+        encoding="utf-8",
+    )
+    assert agent_model(tmp_path, "developer") == "litellm/chatgpt-6.2-sol"
+    (tmp_path / "opencode.json").write_text('{"agent": []}', encoding="utf-8")
+    assert agent_model(tmp_path, "reviewer") is None
+
+
+def test_short_model() -> None:
+    assert short_model("litellm/chatgpt-6.2-sol#high") == "chatgpt-6.2-sol"
+    assert short_model("qwen") == "qwen"
 
 
 # -- engine end to end --------------------------------------------------------------
@@ -249,6 +292,22 @@ def test_engine_timeout_escalates_to_sigkill(tmp_path: Path, bin_dir: Path, work
     install_opencode(bin_dir, "trap '' TERM\nsleep 30")
     result = make_engine(tmp_path, workdir).run(request(workdir, timeout=timedelta(seconds=0.5)))
     assert result.status == "timeout"
+
+
+def test_engine_labels_every_log_line(
+    tmp_path: Path, bin_dir: Path, workdir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    install_opencode(bin_dir, echo_fixture("success.jsonl"))
+    with caplog.at_level(logging.INFO, logger="prwright.engine"):
+        make_engine(tmp_path, workdir).run(
+            request(workdir, title="review #7 round 2", model="litellm/chatgpt-6.2-sol")
+        )
+    messages = [r.getMessage() for r in caplog.records]
+    label = "review #7 round 2 · chatgpt-6.2-sol"
+    assert messages[0] == f"start {label} (agent developer, model litellm/chatgpt-6.2-sol)"
+    assert f"[{label}] read src/app/main.py" in messages
+    assert messages[-1].startswith(f"end {label}: ok after ")
+    assert messages[-1].endswith(", 2 steps, 2 tool calls")
 
 
 def test_engine_logs_failure_tail(
