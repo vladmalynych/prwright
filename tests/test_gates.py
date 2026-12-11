@@ -6,6 +6,7 @@ import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -58,7 +59,7 @@ def repo(tmp_path: Path) -> Path:
 Change = Callable[[Path], None]
 
 
-def inspect(repo: Path, change: Change, **publish: int) -> GateReport:
+def inspect(repo: Path, change: Change, **publish: Any) -> GateReport:
     """Apply `change` to the worktree, diff it like the work job, reset, then gate it."""
     change(repo)
     git(repo, "add", "-A")
@@ -181,6 +182,52 @@ def test_r19_gitlink_is_rejected(repo: Path) -> None:
 def test_r19_binary_is_rejected(repo: Path) -> None:
     report = inspect(repo, lambda r: (r / "blob.bin").write_bytes(b"\x00\x01\x02binary"))
     assert "binary file: blob.bin" in report.shape_violations
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
+DIAGRAMS = ("docs/diagrams/*.png",)
+
+
+def write_png(path: Path, data: bytes = PNG) -> Callable[[Path], None]:
+    def change(repo: Path) -> None:
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_bytes(data)
+
+    return change
+
+
+def test_an_allowed_binary_passes(repo: Path) -> None:
+    report = inspect(repo, write_png(Path("docs/diagrams/a.png")), allow_binary=DIAGRAMS)
+    assert report.shape_violations == ()
+    assert report.files == ("docs/diagrams/a.png",)
+
+
+def test_a_binary_outside_the_allowlist_is_still_rejected(repo: Path) -> None:
+    report = inspect(repo, write_png(Path("docs/other.png")), allow_binary=DIAGRAMS)
+    assert "binary file: docs/other.png" in report.shape_violations
+
+
+def test_an_allowed_binary_over_the_size_cap_is_rejected(repo: Path) -> None:
+    report = inspect(
+        repo,
+        write_png(Path("docs/diagrams/a.png")),
+        allow_binary=DIAGRAMS,
+        max_binary_bytes=100,
+    )
+    assert any("over max_binary_bytes 100" in v for v in report.shape_violations)
+
+
+def test_the_allowlist_never_opens_a_protected_path(repo: Path) -> None:
+    report = inspect(repo, write_png(Path(".github/a.png")), allow_binary=(".github/*.png",))
+    assert ".github/a.png" in report.protected_hits
+
+
+def test_deleting_an_allowed_binary_passes(repo: Path) -> None:
+    write_png(Path("docs/diagrams/a.png"))(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "diagram")
+    report = inspect(repo, lambda r: (r / "docs/diagrams/a.png").unlink(), allow_binary=DIAGRAMS)
+    assert report.shape_violations == ()
 
 
 def test_r19_mode_change_is_rejected(repo: Path) -> None:

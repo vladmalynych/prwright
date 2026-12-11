@@ -143,6 +143,8 @@ class _Findings:
     shape: list[str] = field(default_factory=list)
     deps: set[str] = field(default_factory=set)
     harness: set[str] = field(default_factory=set)
+    #: Binary paths under `publish.allow_binary`; their new size is checked once applied.
+    binaries: set[str] = field(default_factory=set)
 
 
 # --------------------------------------------------------------------------- git
@@ -229,7 +231,7 @@ class PatchGate:
         forward = self._numstat(git, findings, "--numstat", "-z", patch)
         reverse = self._numstat(git, findings, "-R", "--numstat", "-z", patch)
         paths = sorted({entry.path for entry in (*forward, *reverse)})
-        self._check_binaries(forward, reverse, findings)
+        self._check_binaries(forward, reverse, self._publish.allow_binary, findings)
         self._check_summary(git, patch, findings)
         for path in paths:
             self._classify_path(path, findings)
@@ -269,10 +271,16 @@ class PatchGate:
 
     @staticmethod
     def _check_binaries(
-        forward: Sequence[_NumstatEntry], reverse: Sequence[_NumstatEntry], findings: _Findings
+        forward: Sequence[_NumstatEntry],
+        reverse: Sequence[_NumstatEntry],
+        allowed: Sequence[str],
+        findings: _Findings,
     ) -> None:
         for entry in (*forward, *reverse):
             if entry.added is None or entry.removed is None:
+                if path_shape_problem(entry.path) is None and matches_any(entry.path, allowed):
+                    findings.binaries.add(entry.path)
+                    continue
                 message = f"binary file: {entry.path}"
                 if message not in findings.shape:
                     findings.shape.append(message)
@@ -320,10 +328,21 @@ class PatchGate:
                 return
             safe = [path for path in paths if path_shape_problem(path) is None]
             self._check_modes(git, staged, safe, findings)
+            self._check_binary_sizes(staged, sorted(findings.binaries), findings)
             for rule in self._protected.structured:
                 for path in safe:
                     if glob_match(path, rule.path):
                         self._check_structured(git, staged, path, rule.allow_only_keys, findings)
+
+    def _check_binary_sizes(self, staged: _Git, paths: Sequence[str], findings: _Findings) -> None:
+        """An allowed binary may not grow past `publish.max_binary_bytes` (a deletion is fine)."""
+        limit = self._publish.max_binary_bytes
+        for path in paths:
+            raw = staged.output("cat-file", "-s", f":{path}")
+            if raw is not None and int(raw) > limit:
+                findings.shape.append(
+                    f"binary file {path} is {int(raw)} bytes, over max_binary_bytes {limit}"
+                )
 
     @staticmethod
     def _check_modes(git: _Git, staged: _Git, paths: Sequence[str], findings: _Findings) -> None:
