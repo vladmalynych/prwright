@@ -443,3 +443,16 @@ def test_convert_to_draft_uses_graphql_and_rerun_posts() -> None:
     assert mutation["variables"] == {"id": "PR_node"}
     assert seen[2].method == "POST"
     assert str(seen[2].url) == f"{BASE}/actions/runs/700/rerun-failed-jobs"
+
+
+def test_update_issue_body_patches_only_the_body() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=issue_json(7))
+
+    make_client(handler).update_issue_body(7, "- [x] done")
+
+    assert seen[0].method == "PATCH" and str(seen[0].url) == f"{BASE}/issues/7"
+    assert json.loads(seen[0].content) == {"body": "- [x] done"}

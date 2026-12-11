@@ -31,6 +31,13 @@ from pydantic import ValidationError
 
 from prwright.context import RunContext
 from prwright.contracts.split import truncate_title
+from prwright.criteria import (
+    brief_criteria,
+    covered_items,
+    only_ticks_changed,
+    tick_brief,
+    tick_issue_items,
+)
 from prwright.errors import (
     ConfigError,
     ContractViolation,
@@ -44,7 +51,7 @@ from prwright.git import GitRepo
 from prwright.github.port import GitHubPort
 from prwright.labels import LabelChange, desired_issue_labels, diff_labels
 from prwright.markers import BRIEF_MARKER, Label, slice_marker, validation_marker
-from prwright.models import Issue
+from prwright.models import Comment, Issue
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import (
     KIND_CAPS,
@@ -65,6 +72,7 @@ from prwright.proposals import (
     PushBranch,
     RerunFailedJobs,
     SliceSpec,
+    TickCriteria,
     UpdatePr,
     UpsertBriefComment,
     UpsertStatusComment,
@@ -339,6 +347,7 @@ class Applier:
             "open_pr": self._open_pr,
             "update_pr": self._update_pr,
             "mark_ready": self._mark_ready,
+            "tick_criteria": self._tick_criteria,
             "convert_to_draft": self._convert_to_draft,
             "merge_pr": self._merge_pr,
             "rerun_failed_jobs": self._rerun_failed_jobs,
@@ -609,6 +618,47 @@ class Applier:
 
     def _mark_ready(self, p: MarkReady) -> None:
         self._github.mark_ready_for_review(p.pr)
+
+    def _tick_criteria(self, p: TickCriteria) -> dict[str, Any]:
+        """Tick proved criteria on the brief and on the issue (README 5.3).
+
+        A brief `AC-n` also ticks the issue criteria its `(issue n, m)` suffix names. Only
+        `[ ]` -> `[x]` may change: any other difference in the owner's text is refused.
+        """
+        items = set(p.items)
+        if p.brief_acs:
+            comment = self._own_brief_comment(p.issue)
+            if comment is not None:
+                ticked = tick_brief(comment.body, p.brief_acs)
+                self._check_ticks(comment.body, ticked, f"the brief of #{p.issue}")
+                if ticked != comment.body:
+                    self._github.update_comment(comment.id, ticked)
+                for ac_id, text in brief_criteria(comment.body):
+                    if ac_id in p.brief_acs:
+                        items.update(covered_items(text))
+        if items:
+            issue = self._github.get_issue(p.issue)
+            body = tick_issue_items(issue.body, items)
+            self._check_ticks(issue.body, body, f"#{p.issue}")
+            if body != issue.body:
+                self._github.update_issue_body(p.issue, body)
+        return {"brief": sorted(p.brief_acs), "items": sorted(items)}
+
+    def _own_brief_comment(self, issue: int) -> Comment | None:
+        """The issue's brief, only if this bot wrote it."""
+        loaded = self._store.load(issue)
+        comment_id = loaded.state.brief.comment_id if loaded and loaded.state.brief else None
+        if comment_id is None:
+            comment_id = self._find_brief_comment(issue)
+        comment = self._github.get_comment(comment_id) if comment_id is not None else None
+        if comment is None or comment.author != self._ctx.config.identity.bot_login:
+            return None
+        return comment
+
+    @staticmethod
+    def _check_ticks(before: str, after: str, where: str) -> None:
+        if not only_ticks_changed(before, after):
+            raise GateRejection(f"tick_criteria: {where} would change more than checkboxes")
 
     def _convert_to_draft(self, p: ConvertToDraft) -> None:
         pr = self._github.get_pr(p.pr)

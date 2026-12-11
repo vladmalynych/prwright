@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,12 +13,14 @@ from prwright.apply import Applier
 from prwright.config import Config, OutputConfig, SecretsConfig
 from prwright.context import RunContext
 from prwright.github.fake import FakeGitHub
+from prwright.markers import BRIEF_MARKER
 from prwright.models import PullRequest, WorkflowRun
 from prwright.neutralize import OutputNeutralizer
 from prwright.proposals import MergePr, ProposalSet
 from prwright.secrets import SecretScanner
 from prwright.state import BotState, HaltReason, Phase, PrInfo, Role, RunInfo
 from prwright.steps.ci import CiStep
+from prwright.steps.event import EventStep
 
 NOW = datetime(2026, 12, 2, tzinfo=UTC)
 READY = "agent:ready-for-human"
@@ -313,3 +316,57 @@ def test_an_owner_halt_blocks_the_merge(ctx: RunContext, gh: FakeGitHub) -> None
     _, pr = agent_pr(ctx, gh, parent=parent)
 
     assert kinds(CiStep(ctx).handle(ci_event(gh, pr))) == ["noop"]
+
+
+# --- ticking proved criteria on merge (README 5.3) ---------------------------------------
+
+ISSUE_BODY = "## Problem / outcome\nx\n\n### Acceptance criteria\n- [ ] one\n- [ ] two\n"
+BRIEF_TEXT = (
+    "STATUS: plan:ready\n" + BRIEF_MARKER + "\n## Implementation brief\n\n"
+    "### Acceptance criteria\n- [ ] AC-1: both (issue 1, 2)\n- [ ] AC-2: unproved\n"
+)
+
+
+def proved_pr(ctx: RunContext, gh: FakeGitHub, **kw: Any) -> tuple[int, PullRequest, int]:
+    issue, pr = agent_pr(ctx, gh, **kw)
+    gh.issues[issue] = replace(gh.issues[issue], body=ISSUE_BODY)
+    brief = gh.create_comment(issue, BRIEF_TEXT)
+    state = state_of(ctx, issue)
+    assert state.pr is not None
+    state.pr.passed = ["AC-1"]
+    ctx.store.save(state, expected_revision=state.revision)
+    return issue, pr, brief
+
+
+def test_auto_merge_ticks_the_proved_criteria(ctx: RunContext, gh: FakeGitHub) -> None:
+    issue, pr, brief = proved_pr(ctx, gh)
+
+    apply(ctx, CiStep(ctx).handle(ci_event(gh, pr)))
+
+    assert gh.issues[issue].body.endswith("- [x] one\n- [x] two\n")
+    brief_body = gh.comments[brief][1].body
+    assert "- [x] AC-1: both" in brief_body and "- [ ] AC-2: unproved" in brief_body
+
+
+def test_an_owner_merge_ticks_the_proved_criteria(ctx: RunContext, gh: FakeGitHub) -> None:
+    issue, pr, _ = proved_pr(ctx, gh)
+    gh.prs[pr.number] = replace(gh.prs[pr.number], state="closed", merged=True)
+    gh.close(issue)
+    event = {
+        "action": "closed",
+        "issue": {"number": issue, "user": {"login": "owner"}},
+        "sender": {"login": "owner", "type": "User"},
+    }
+
+    apply(ctx, EventStep(ctx).handle(event))
+
+    assert gh.issues[issue].body.endswith("- [x] one\n- [x] two\n")
+
+
+def test_a_brief_the_bot_did_not_write_is_never_ticked(ctx: RunContext, gh: FakeGitHub) -> None:
+    issue, pr, brief = proved_pr(ctx, gh)
+    gh.comments[brief] = (issue, replace(gh.comments[brief][1], author="someone"))
+
+    apply(ctx, CiStep(ctx).handle(ci_event(gh, pr)))
+
+    assert gh.merges and "- [ ] one" in gh.issues[issue].body

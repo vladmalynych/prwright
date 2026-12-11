@@ -39,7 +39,7 @@ from prwright.steps.implement import (
 GOOD = {"app.py": "def hello():\n    return 'hi'\n"}
 GOOD_2 = {"app.py": "def hello():\n    return 'hi'  # tidy\n"}
 BAD = {"app.py": "def hello():\n    return 'bye'\n"}
-APPROVE = "VERDICT: approve"
+APPROVE = "VERDICT: approve\n- [PASS] AC-1: tests/test_app.py: test_hello"
 SECRET = "sk-supersecretvalue-1234567890"
 
 
@@ -354,3 +354,30 @@ def test_a_fix_the_reviewer_does_not_approve_turns_a_ready_pr_into_a_draft(h: Ha
 
     assert only(proposals, "convert_to_draft").pr == pr.number
     assert all_of(proposals, "mark_ready") == []
+
+
+def test_an_approval_must_prove_each_criterion_and_the_pr_lists_them(h: Harness) -> None:
+    record, engine = h.loop(
+        FakeStep("done", edits=GOOD), FakeStep("VERDICT: approve"), FakeStep(APPROVE)
+    )
+
+    assert record.result == "approved"
+    assert "missing AC-1" in engine.requests[2].prompt  # the repair names what is missing
+    assert [(c.id, c.evidence) for c in record.acceptance] == [
+        ("AC-1", "tests/test_app.py: test_hello")
+    ]
+
+    proposals = h.apply()
+    body = only(proposals, "open_pr").body
+    assert '### Acceptance criteria\n- [x] AC-1: hello() returns "hi". — tests/test_app.py' in body
+    status = next(p for p in all_of(proposals, "upsert_status_comment") if "pr" in p.state_patch)
+    assert status.state_patch["pr"]["passed"] == ["AC-1"]
+
+
+def test_an_unproved_approval_after_the_repair_needs_a_human(h: Harness) -> None:
+    record, _ = h.loop(
+        FakeStep("done", edits=GOOD), FakeStep("VERDICT: approve"), FakeStep("VERDICT: approve")
+    )
+
+    assert (record.result, record.reason) == ("needs-human", "reviewer_malformed")
+    assert record.acceptance == []

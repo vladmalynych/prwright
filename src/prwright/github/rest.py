@@ -525,6 +525,9 @@ class GitHubRestClient:
         response = self._api.request("POST", self._url("issues"), json=payload)
         return issue_from_json(response.json())
 
+    def update_issue_body(self, n: int, body: str) -> None:
+        self._api.request("PATCH", self._url(f"issues/{n}"), json={"body": body})
+
     def close_issue(self, n: int, reason: CloseReason) -> None:
         payload = {"state": "closed", "state_reason": reason}
         self._api.request("PATCH", self._url(f"issues/{n}"), json=payload)

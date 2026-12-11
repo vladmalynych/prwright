@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -18,6 +19,7 @@ _MUST = "- [MUST] "
 _REPEAT = "- [MUST] REPEAT "
 _FOLLOW_UP = "- [FOLLOW-UP] "
 _FINDING = "- ["
+_PASS = re.compile(r"^- \[PASS\] (AC-[0-9]+): (.+)$")
 
 
 @dataclass(frozen=True)
@@ -34,21 +36,30 @@ class ReviewVerdict:
     repeats: int = 0
     follow_ups: list[str] = field(default_factory=list)
     violation: str | None = None
+    #: `AC-n` -> evidence, from the `- [PASS] AC-n: <evidence>` lines (V-REV-5).
+    passed: dict[str, str] = field(default_factory=dict)
 
     @property
     def blocking(self) -> bool:
         return self.decision == "changes"
 
 
-def parse_verdict(text: str) -> ReviewVerdict:
-    """Parse reviewer output. Raises `ContractViolation(MALFORMED)` on V-REV-1/3."""
+def parse_verdict(text: str, required: Sequence[str] = ()) -> ReviewVerdict:
+    """Parse reviewer output. Raises `ContractViolation(MALFORMED)` on V-REV-1/3.
+
+    An approval must prove every criterion in `required` with a `[PASS]` line (V-REV-5).
+    """
     lines = text.replace("\r\n", "\n").rstrip("\n").split("\n")
     match = _FIRST_LINE.match(lines[0])
     if match is None:
         raise ContractViolation(MALFORMED)
     decision: Decision = "approve" if match.group(1) == "approve" else "changes"
 
-    findings = _group_findings(lines[1:])
+    passed: dict[str, str] = {}
+    for line in lines[1:]:
+        if match := _PASS.match(line):
+            passed[match.group(1)] = match.group(2).strip()
+    findings = [item for item in _group_findings(lines[1:]) if not _PASS.match(item)]
     if len(findings) > MAX_FINDINGS:
         raise ContractViolation(f"{MALFORMED} {len(findings)} findings, at most {MAX_FINDINGS}")
 
@@ -60,12 +71,19 @@ def parse_verdict(text: str) -> ReviewVerdict:
     if decision == "approve" and must:
         decision = "changes"
         violation = f"VERDICT: approve with {len(must)} [MUST] finding(s); treated as changes"
+    missing = [ac for ac in required if ac not in passed]
+    if decision == "approve" and missing:
+        raise ContractViolation(
+            f"{MALFORMED} An approval needs '- [PASS] AC-n: <test name or file:line>' "
+            f"for every acceptance criterion; missing {', '.join(missing)}"
+        )
     return ReviewVerdict(
         decision=decision,
         must=must,
         repeats=repeats,
         follow_ups=follow_ups,
         violation=violation,
+        passed=passed,
     )
 
 

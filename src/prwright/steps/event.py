@@ -7,7 +7,14 @@ from typing import Any
 
 from prwright.context import RunContext
 from prwright.markers import Label
-from prwright.proposals import Dispatch, Noop, ProjectLabels, ProposalSet, UpsertStatusComment
+from prwright.proposals import (
+    Dispatch,
+    Noop,
+    ProjectLabels,
+    ProposalSet,
+    TickCriteria,
+    UpsertStatusComment,
+)
 from prwright.state import Role, utcnow
 
 log = logging.getLogger("prwright.steps.event")
@@ -71,16 +78,17 @@ class EventStep:
         return None
 
     def _closed(self, out: ProposalSet, number: int) -> str | None:
-        """A closed slice of a managed split wakes advance on its parent."""
+        """Tick what an owner-merged PR proved; a closed slice also wakes its parent."""
+        ticked = self._tick_after_owner_merge(out, number)
         parent = self._github.get_parent(number)
         if parent is None:
-            return "closed issue has no parent"
+            return None if ticked else "closed issue has no parent"
         loaded = self._ctx.store.load(parent.number)
         managed = (loaded is not None and loaded.state.role == Role.PARENT) or parent.has_label(
             Label.PLAN_SPLIT
         )
         if not managed:
-            return f"parent #{parent.number} is not a managed split"
+            return None if ticked else f"parent #{parent.number} is not a managed split"
         out.add(
             Dispatch(
                 id=out.next_id(),
@@ -89,3 +97,18 @@ class EventStep:
             )
         )
         return None
+
+    def _tick_after_owner_merge(self, out: ProposalSet, number: int) -> bool:
+        """When the owner merged the approved agent PR, tick the criteria it proved.
+
+        An App merge sends a bot event, which never reaches here; the `ci` step ticks those.
+        """
+        loaded = self._ctx.store.load(number)
+        pr_info = loaded.state.pr if loaded is not None else None
+        if pr_info is None or pr_info.last_result != "approved" or not pr_info.passed:
+            return False
+        pull = self._github.find_pr_by_head(self._ctx.branch_for(number))
+        if pull is None or not pull.merged:
+            return False
+        out.add(TickCriteria(id=out.next_id(), issue=number, brief_acs=tuple(pr_info.passed)))
+        return True

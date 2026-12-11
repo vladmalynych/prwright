@@ -15,6 +15,7 @@ from typing import Any
 from prwright.context import RunContext
 from prwright.contracts.brief import Brief, parse_brief
 from prwright.contracts.split import SplitPlan, parse_split
+from prwright.criteria import brief_criteria, coverage_problem, issue_criteria
 from prwright.engines.base import AgentEngine
 from prwright.errors import ContractViolation
 from prwright.gates import is_full_sha
@@ -164,7 +165,12 @@ class BriefStep:
         issue_json.parent.mkdir(parents=True, exist_ok=True)
         issue_json.write_text(json.dumps(context, indent=2, ensure_ascii=False), encoding="utf-8")
 
-        text, problem = self._ask_enhancer(record, issue_json, has_parent=parent is not None)
+        text, problem = self._ask_enhancer(
+            record,
+            issue_json,
+            has_parent=parent is not None,
+            issue_criteria=len(issue_criteria(subject.body)),
+        )
         if text is not None:
             artifacts.write_text(RunArtifacts.BRIEF, text)
         if problem is not None:
@@ -174,7 +180,7 @@ class BriefStep:
         return record
 
     def _ask_enhancer(
-        self, record: RunRecord, issue_json: Path, *, has_parent: bool
+        self, record: RunRecord, issue_json: Path, *, has_parent: bool, issue_criteria: int = 0
     ) -> tuple[str | None, str | None]:
         """Call the enhancer, with one repair re-prompt in the same session (README 6.2 step 5).
 
@@ -197,7 +203,9 @@ class BriefStep:
             if not call.result.ok:
                 record.result, record.reason = "error", f"enhancer_{call.result.status}"
                 return None, call.result.error or f"enhancer ended {call.result.status}"
-            problem = self.contract_problem(call.result.final_text, has_parent=has_parent)
+            problem = self.contract_problem(
+                call.result.final_text, has_parent=has_parent, issue_criteria=issue_criteria
+            )
             if problem is None:
                 record.result, record.reason = "ok", None
                 return call.result.final_text, None
@@ -214,14 +222,21 @@ class BriefStep:
         record.result, record.reason = "error", "contract_violation"
         return call.result.final_text, problem
 
-    def contract_problem(self, text: str, *, has_parent: bool) -> str | None:
-        """The first contract violation in `text` (README 5.3, 5.4), or None."""
+    def contract_problem(
+        self, text: str, *, has_parent: bool, issue_criteria: int = 0
+    ) -> str | None:
+        """The first contract violation in `text` (README 5.3, 5.4), or None.
+
+        A ready brief must cover each of the issue's `issue_criteria` (V-BRIEF-8).
+        """
         try:
             brief = parse_brief(text, has_parent=has_parent)
             if brief.is_split:
                 parse_split(text, self._ctx.config.split)
         except ContractViolation as exc:
             return str(exc)
+        if brief.status == "plan:ready":
+            return coverage_problem(brief_criteria(text), issue_criteria)
         return None
 
     # --- apply job --------------------------------------------------------------------

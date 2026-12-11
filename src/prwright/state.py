@@ -111,6 +111,8 @@ class PrInfo(_Model):
     head_sha: str | None = None
     draft: bool = False
     last_result: str | None = None
+    #: Brief criteria the approving review proved; ticked on the issue at merge.
+    passed: list[str] = Field(default_factory=list)
 
 
 class Validation(_Model):

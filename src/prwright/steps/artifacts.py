@@ -123,6 +123,14 @@ class Timing(_Model):
     duration_s: float | None = None
 
 
+class CriterionCheck(_Model):
+    """One brief criterion the reviewer proved, with its evidence (V-REV-5). Agent text."""
+
+    id: str
+    text: str
+    evidence: str
+
+
 class RunRecord(_Model):
     """`run.json`, simplified from README 5.11."""
 
@@ -149,6 +157,8 @@ class RunRecord(_Model):
     notes: list[str] = Field(default_factory=list)
     #: Acceptance criterion ids the validate run asked about (README 5.8).
     criteria: list[str] = Field(default_factory=list)
+    #: The brief criteria the approving review proved, in brief order (V-REV-5).
+    acceptance: list[CriterionCheck] = Field(default_factory=list)
 
     def finish(self) -> None:
         """Mark the run complete: the next checkpoint is the final one."""

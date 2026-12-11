@@ -18,6 +18,7 @@ from prwright.checks import CheckReport, CheckRunner
 from prwright.config import parse_duration
 from prwright.context import RunContext
 from prwright.contracts.verdict import MALFORMED, ReviewVerdict, parse_verdict
+from prwright.criteria import brief_criteria, without_coverage
 from prwright.engines.base import AgentEngine, AgentResult
 from prwright.errors import ContractViolation, InfraError
 from prwright.gates import GateReport, PatchGate, is_full_sha, parse_agent_branch
@@ -39,6 +40,7 @@ from prwright.secrets import SecretScanner
 from prwright.state import HaltReason, Phase, utcnow
 from prwright.steps.artifacts import (
     CheckEntry,
+    CriterionCheck,
     EngineInfo,
     GatesSummary,
     RoundRecord,
@@ -198,6 +200,8 @@ class _Inputs:
         self.sanitizer = Sanitizer(cfg.sanitizer, cfg.repository.owner)
         subject = ctx.github.get_issue(issue)
         brief = BriefLookup(ctx).find(issue, load_state(ctx, issue)) or ""
+        #: (`AC-n`, text) of the brief: an approval must prove each one (V-REV-5).
+        self.criteria = brief_criteria(brief)
         self.context = (
             f"# Issue: {subject.title}\n\n"
             f"{self.sanitizer.clean_issue_body(subject.body)}\n\n"
@@ -440,31 +444,44 @@ class _LoopRun:
             attachments=[review_file],
         )
         self._record.rounds.append(call.record)
-        verdict = self._parse_verdict(call.result, call.record)
+        required = [ac_id for ac_id, _ in self._inputs.criteria]
+        verdict = self._parse_verdict(call.result, call.record, required)
         if verdict is None and call.result.status not in ("failed", "infra_error"):
             call = self._reviewer.call(
                 n=self._n,
                 phase="reviewer",
-                prompt=repair_prompt(MALFORMED),
+                prompt=repair_prompt(call.record.violation or MALFORMED),
                 title=f"review #{self._record.target.issue} round {self._n} (repair)",
                 session=call.result.session_id,
             )
             self._record.rounds.append(call.record)
-            verdict = self._parse_verdict(call.result, call.record)
+            verdict = self._parse_verdict(call.result, call.record, required)
         self._checkpoint()
         if verdict is None:
             return None
         self._report.append(call.result.final_text.strip())
         self._previous_findings = verdict.must
         self._record.follow_ups = verdict.follow_ups
+        self._record.acceptance = (
+            [
+                CriterionCheck(
+                    id=ac_id, text=without_coverage(text), evidence=verdict.passed[ac_id]
+                )
+                for ac_id, text in self._inputs.criteria
+            ]
+            if not verdict.blocking
+            else []
+        )
         if verdict.violation:
             self._note(verdict.violation)  # V-REV-4: logged, then treated as changes
         return verdict
 
     @staticmethod
-    def _parse_verdict(result: AgentResult, record: RoundRecord) -> ReviewVerdict | None:
+    def _parse_verdict(
+        result: AgentResult, record: RoundRecord, required: list[str]
+    ) -> ReviewVerdict | None:
         try:
-            verdict = parse_verdict(result.final_text)
+            verdict = parse_verdict(result.final_text, required)
         except ContractViolation as exc:
             record.violation = str(exc)
             return None
@@ -677,7 +694,12 @@ class _Publish:
             )
         )
         # The PR number is only known once `open_pr` ran: the Applier records it in `pr`.
-        pr_info = {"branch": branch, "draft": draft, "last_result": record.result}
+        pr_info = {
+            "branch": branch,
+            "draft": draft,
+            "last_result": record.result,
+            "passed": _passed(record),
+        }
         self._after_publish(record, gate, pr_info, depends_on=opened)
 
     def update_pr(
@@ -720,6 +742,7 @@ class _Publish:
             "branch": pull.head_branch,
             "draft": not approved,
             "last_result": record.result,
+            "passed": _passed(record),
         }
         self._after_publish(record, gate, pr_info, depends_on=push)
 
@@ -747,3 +770,8 @@ class _Publish:
     @staticmethod
     def _pr_labels(record: RunRecord, gate: GateReport) -> tuple[str, ...]:
         return tuple(sorted(desired_pr_labels(record.result, bool(gate.deps_changed))))
+
+
+def _passed(record: RunRecord) -> list[str]:
+    """The criteria to tick at merge: only those an approving review proved."""
+    return [check.id for check in record.acceptance] if record.result == "approved" else []

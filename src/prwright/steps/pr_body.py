@@ -41,6 +41,8 @@ class PrBodyBuilder:
             f"Closes #{issue}",
             self.mechanical_table(record, gate),
         ]
+        if record.acceptance:
+            parts.append(self.acceptance(record))
         if record.follow_ups:
             parts.append(
                 "### Reviewer follow-ups\n"
@@ -58,6 +60,13 @@ class PrBodyBuilder:
         return "\n\n".join(parts) + "\n"
 
     # --- sections ----------------------------------------------------------------------
+
+    def acceptance(self, record: RunRecord) -> str:
+        """The criteria the reviewer proved, ticked, with its evidence (V-REV-5)."""
+        lines = [
+            f"- [x] {check.id}: {check.text} — {check.evidence}" for check in record.acceptance
+        ]
+        return "### Acceptance criteria\n" + self._neutralizer.neutralize("\n".join(lines))
 
     def mechanical_table(self, record: RunRecord, gate: GateReport) -> str:
         counts = record.sanitizer

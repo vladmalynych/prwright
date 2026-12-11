@@ -8,7 +8,6 @@ criterion ids from GitHub, re-parses the verdict and returns the `ProposalSet`.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +16,7 @@ from prwright.checks import CheckReport, CheckRunner
 from prwright.context import RunContext
 from prwright.contracts.acceptance import AcceptanceVerdict, parse_acceptance
 from prwright.contracts.split import truncate_title
+from prwright.criteria import issue_criteria
 from prwright.engines.base import AgentEngine
 from prwright.errors import ContractViolation
 from prwright.gates import is_full_sha
@@ -24,7 +24,7 @@ from prwright.git import GitRepo
 from prwright.markers import BRIEF_MARKER, LEGACY_BRIEF_MARKER, validation_marker
 from prwright.models import Issue
 from prwright.neutralize import OutputNeutralizer
-from prwright.proposals import CloseIssue, CreateFixSlice, ProposalSet
+from prwright.proposals import CloseIssue, CreateFixSlice, ProposalSet, TickCriteria
 from prwright.sanitize import Sanitizer
 from prwright.secrets import SecretScanner
 from prwright.state import HaltReason, Phase, Role
@@ -51,10 +51,6 @@ from prwright.steps.support import (
 FIX_TITLE_PREFIX = "[fix "
 MAX_LOG_LINES = 150
 MAX_STAT_LINES = 200
-
-_PARENT_AC_HEADING = re.compile(r"^#{2,3} Acceptance criteria\s*$")
-_HEADING = re.compile(r"^#{1,3} ")
-_BULLET = re.compile(r"^[-*] (?:\[[ xX]\] )?(.+)$")
 
 
 @dataclass(frozen=True)
@@ -83,18 +79,8 @@ class CriteriaSet:
         return [c.id for c in self.parent] + [c.id for s in self.slices for c in s.criteria]
 
 
-def parent_acceptance_criteria(body: str) -> list[str]:
-    """The bullets under the parent body's `## Acceptance criteria` heading (README 5.1)."""
-    items: list[str] = []
-    inside = False
-    for line in body.splitlines():
-        if _PARENT_AC_HEADING.match(line.strip()):
-            inside = True
-        elif inside and _HEADING.match(line):
-            break
-        elif inside and (match := _BULLET.match(line.strip())):
-            items.append(match.group(1).strip())
-    return items
+#: The parent's criteria, numbered P-AC-n in this order (README 5.1, 5.8).
+parent_acceptance_criteria = issue_criteria
 
 
 class CriteriaCollector:
@@ -325,6 +311,17 @@ class ValidateStep:
                 number, {"validation": validation, "phase": Phase.DONE.value}
             )
             out.report(number, comment)
+            passed = tuple(
+                int(r.criterion.removeprefix("P-AC-"))
+                for r in verdict.results
+                if r.outcome == "PASS" and r.criterion.startswith("P-AC-")
+            )
+            if passed:
+                out.set.add(
+                    TickCriteria(
+                        id=out.set.next_id(), issue=number, items=passed, depends_on=(status,)
+                    )
+                )
             out.set.add(CloseIssue(id=out.set.next_id(), issue=number, depends_on=(status,)))
         elif state.validation.rounds < self._ctx.config.cascade.max_validation_rounds:
             validation["rounds"] = round_
