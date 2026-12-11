@@ -5,7 +5,8 @@ the open, same-repo agent PR whose head is exactly the commit CI ran on, and onl
 no implement run for its issue is in flight:
 
 * **passed** - with `ci.auto_merge` on, merge a ready PR the reviewer approved, mark the
-  issue merged and advance its parent. The merge closes the slice as the App, and
+  issue merged, post the review's follow-ups on the feature issue (the parent, or the
+  issue itself) and advance its parent. The merge closes the slice as the App, and
   prwright ignores bot-sent `issues: closed` events, so this step advances the cascade.
 * **failed** - re-run the failed jobs up to `ci.reruns` times (flaky tests, a lost
   runner); then start up to `ci.max_fixes` fix rounds with the CI log attached; then hand
@@ -33,7 +34,7 @@ from prwright.proposals import (
 )
 from prwright.snapshot import SnapshotBuilder
 from prwright.state import BotState, HaltReason, Phase, utcnow
-from prwright.steps.support import ProposalBuilder
+from prwright.steps.support import ProposalBuilder, post_follow_ups
 
 log = logging.getLogger("prwright.steps.ci")
 
@@ -144,6 +145,9 @@ class CiStep:
             {"phase": Phase.MERGED.value, "halted": None},
             line=f"merged #{pull.number} after CI passed",
             depends_on=(merge,),
+        )
+        post_follow_ups(
+            out.set, parent or issue, pull.number, state.pr.follow_ups, depends_on=(merge,)
         )
         if parent is not None:
             out.advance(parent, depends_on=(status,))

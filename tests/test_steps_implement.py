@@ -374,6 +374,23 @@ def test_an_approval_must_prove_each_criterion_and_the_pr_lists_them(h: Harness)
     assert status.state_patch["pr"]["passed"] == ["AC-1"]
 
 
+def test_the_pr_state_keeps_the_follow_ups_within_the_state_budget(h: Harness) -> None:
+    long = "x" * 3000
+    h.loop(
+        FakeStep("done", edits=GOOD),
+        FakeStep(
+            f"{APPROVE}\n- [FOLLOW-UP] name it greet\n- [FOLLOW-UP] {long}\n- [FOLLOW-UP] {long}"
+        ),
+    )
+
+    proposals = h.apply()
+    status = next(p for p in all_of(proposals, "upsert_status_comment") if "pr" in p.state_patch)
+    assert status.state_patch["pr"]["follow_ups"] == [
+        "- [FOLLOW-UP] name it greet",
+        f"- [FOLLOW-UP] {long}",
+    ]
+
+
 def test_an_unproved_approval_after_the_repair_needs_a_human(h: Harness) -> None:
     record, _ = h.loop(
         FakeStep("done", edits=GOOD), FakeStep("VERDICT: approve"), FakeStep("VERDICT: approve")

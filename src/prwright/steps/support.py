@@ -5,6 +5,7 @@
 * `BriefLookup` finds the current brief of an issue with the single rule of README 5.3.
 * `ProposalBuilder` adds the proposals every apply needs: status patches, halts,
   label projections and advance dispatches (README 3.6, 6.2-6.6).
+* `post_follow_ups` carries a merged PR's reviewer follow-ups to its feature issue.
 """
 
 from __future__ import annotations
@@ -225,3 +226,37 @@ class ProposalBuilder:
                 depends_on=tuple(depends_on),
             )
         )
+
+
+#: Stored follow-up text per PR; the comment links the PR for anything cut.
+FOLLOW_UPS_STATE_CHARS = 4000
+_FOLLOW_UP_PREFIX = "- [FOLLOW-UP] "
+
+
+def post_follow_ups(
+    proposals: ProposalSet,
+    feature: int,
+    pr: int,
+    follow_ups: Sequence[str],
+    *,
+    depends_on: Sequence[str] = (),
+) -> str | None:
+    """Post the reviewer follow-ups of merged PR `pr` on `feature` as a checklist.
+
+    Follow-ups never block a merge, and the PR body that lists them is closed with the
+    PR; the feature issue stays open until acceptance, so the owner decides there.
+    The Applier neutralizes the agent text like every report.
+    """
+    if not follow_ups:
+        return None
+    items = "\n".join(f"- [ ] {item.removeprefix(_FOLLOW_UP_PREFIX)}" for item in follow_ups)
+    body = (
+        f"Reviewer follow-ups from #{pr}, now merged. They did not block the merge and "
+        "nothing builds them: open one as a new issue to have it built, or tick it off "
+        f"here. The full review is in #{pr}.\n\n{items}\n"
+    )
+    return proposals.add(
+        PostReportComment(
+            id=proposals.next_id(), issue=feature, body=body, depends_on=tuple(depends_on)
+        )
+    )

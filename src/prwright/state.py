@@ -113,6 +113,8 @@ class PrInfo(_Model):
     last_result: str | None = None
     #: Brief criteria the approving review proved; ticked on the issue at merge.
     passed: list[str] = Field(default_factory=list)
+    #: The last review's non-blocking findings; posted on the feature issue at merge.
+    follow_ups: list[str] = Field(default_factory=list)
 
 
 class Validation(_Model):

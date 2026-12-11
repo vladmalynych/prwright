@@ -52,6 +52,7 @@ from prwright.steps.artifacts import (
 )
 from prwright.steps.pr_body import PrBodyBuilder
 from prwright.steps.support import (
+    FOLLOW_UPS_STATE_CHARS,
     AgentCaller,
     BriefLookup,
     ProposalBuilder,
@@ -699,6 +700,7 @@ class _Publish:
             "draft": draft,
             "last_result": record.result,
             "passed": _passed(record),
+            "follow_ups": _follow_ups(record),
         }
         self._after_publish(record, gate, pr_info, depends_on=opened)
 
@@ -743,6 +745,7 @@ class _Publish:
             "draft": not approved,
             "last_result": record.result,
             "passed": _passed(record),
+            "follow_ups": _follow_ups(record),
         }
         self._after_publish(record, gate, pr_info, depends_on=push)
 
@@ -770,6 +773,18 @@ class _Publish:
     @staticmethod
     def _pr_labels(record: RunRecord, gate: GateReport) -> tuple[str, ...]:
         return tuple(sorted(desired_pr_labels(record.result, bool(gate.deps_changed))))
+
+
+def _follow_ups(record: RunRecord) -> list[str]:
+    """The last review's follow-ups, cut to keep the state block small (MAX_STATE_BYTES)."""
+    kept: list[str] = []
+    size = 0
+    for item in record.follow_ups:
+        size += len(item)
+        if size > FOLLOW_UPS_STATE_CHARS:
+            break
+        kept.append(item)
+    return kept
 
 
 def _passed(record: RunRecord) -> list[str]:
