@@ -135,6 +135,9 @@ def test_accept_records_validation_and_closes_the_parent(h: Harness) -> None:
     assert "| S2-AC-1 | PASS |" in comment.body
     close = only(proposals, "close_issue")
     assert (close.issue, close.depends_on) == (h.parent.number, (status.id,))
+    tick = only(proposals, "tick_criteria")
+    count = len(parent_acceptance_criteria(PARENT_BODY))
+    assert (tick.issue, tick.items) == (h.parent.number, tuple(range(1, count + 1)))
 
 
 def test_reject_creates_a_fix_slice_and_advances(h: Harness) -> None:

@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import re
 import tempfile
 import time
 from collections.abc import Sequence
@@ -19,6 +18,7 @@ from typing import Any
 
 from prwright.config import AgentConfig, parse_duration
 from prwright.context import RunContext
+from prwright.criteria import brief_criteria
 from prwright.engines.base import AgentEngine, AgentRequest, AgentResult
 from prwright.engines.opencode_cli import TrustedControls
 from prwright.markers import BRIEF_MARKER, LEGACY_BRIEF_MARKER
@@ -36,8 +36,6 @@ from prwright.steps.artifacts import RoundPhase, RoundRecord
 ADVANCE_WORKFLOW = "agent-advance.yml"
 #: Legacy brief author accepted until migration step 8 (README 5.3).
 LEGACY_BRIEF_AUTHOR = "github-actions[bot]"
-
-_AC_ITEM = re.compile(r"^- \[[ xX]\] (AC-[0-9]+): (.+)$")
 
 
 def snapshot_controls(engine: AgentEngine, repo: Path) -> None:
@@ -117,12 +115,7 @@ def repair_prompt(reason: str) -> str:
 
 def acceptance_items(brief_text: str) -> list[str]:
     """The `AC-n: text` items of a brief's acceptance criteria, in order."""
-    items = []
-    for line in brief_text.splitlines():
-        match = _AC_ITEM.match(line.strip())
-        if match:
-            items.append(f"{match.group(1)}: {match.group(2).strip()}")
-    return items
+    return [f"{ac_id}: {text}" for ac_id, text in brief_criteria(brief_text)]
 
 
 class BriefLookup:

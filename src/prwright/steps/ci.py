@@ -29,6 +29,7 @@ from prwright.proposals import (
     PostReportComment,
     ProposalSet,
     RerunFailedJobs,
+    TickCriteria,
 )
 from prwright.snapshot import SnapshotBuilder
 from prwright.state import BotState, HaltReason, Phase, utcnow
@@ -129,6 +130,15 @@ class CiStep:
         merge = out.set.add(
             MergePr(id=out.set.next_id(), pr=pull.number, issue=issue, head_sha=pull.head_sha)
         )
+        if state.pr.passed:
+            out.set.add(
+                TickCriteria(
+                    id=out.set.next_id(),
+                    issue=issue,
+                    brief_acs=tuple(state.pr.passed),
+                    depends_on=(merge,),
+                )
+            )
         status = out.status_and_labels(
             issue,
             {"phase": Phase.MERGED.value, "halted": None},

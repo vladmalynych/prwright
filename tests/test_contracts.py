@@ -293,3 +293,26 @@ def test_reject_with_fail_and_fix() -> None:
 def test_acceptance_violations(text: str, rule: str) -> None:
     with pytest.raises(ContractViolation, match=rule):
         parse_acceptance(text, IDS, checks_passed=True)
+
+
+# --- V-REV-5: an approval proves every criterion -----------------------------------------
+
+
+def test_an_approval_lists_evidence_for_every_required_criterion() -> None:
+    verdict = parse_verdict(
+        "VERDICT: approve\n- [PASS] AC-1: tests/test_a.py: test_one\n- [PASS] AC-2: app.js:40\n",
+        ["AC-1", "AC-2"],
+    )
+    assert verdict.passed == {"AC-1": "tests/test_a.py: test_one", "AC-2": "app.js:40"}
+
+
+def test_an_approval_missing_a_criterion_is_malformed() -> None:
+    with pytest.raises(ContractViolation, match="missing AC-2"):
+        parse_verdict("VERDICT: approve\n- [PASS] AC-1: test_one\n", ["AC-1", "AC-2"])
+
+
+def test_changes_need_no_pass_lines_and_pass_lines_are_not_findings() -> None:
+    must = "\n".join(f"- [MUST] a.py:{n} bug\n  Fix: x" for n in range(12))
+    passes = "\n".join(f"- [PASS] AC-{n}: t{n}" for n in range(1, 6))
+    verdict = parse_verdict(f"VERDICT: changes\n{must}\n{passes}\n", ["AC-1", "AC-9"])
+    assert verdict.blocking and len(verdict.must) == 12 and len(verdict.passed) == 5

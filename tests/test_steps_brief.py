@@ -204,3 +204,19 @@ def test_apply_revalidates_a_tampered_brief(ctx, github, tmp_path) -> None:
 
     halt = only(step.apply(out), "upsert_status_comment")
     assert halt.state_patch["halted"]["reason"] == "contract_violation"
+
+
+def test_run_repairs_a_brief_that_leaves_an_issue_criterion_uncovered(
+    ctx, github, tmp_path
+) -> None:
+    issue = github.seed_issue("Greeting", "### Acceptance criteria\n- [ ] hi\n- [ ] in one call\n")
+    ac = '- [ ] AC-1: hello() returns "hi".'
+    covered = READY_BRIEF.replace(ac, f"{ac} (issue 1, 2)")
+    assert covered != READY_BRIEF
+
+    _, engine, record, out = run_brief(ctx, tmp_path, issue.number, READY_BRIEF, covered)
+
+    assert record.result == "ok"
+    assert "no AC covers 1, 2" in engine.requests[1].prompt
+    assert "V-BRIEF-8" in engine.requests[1].prompt
+    assert (out / "brief.md").read_text() == covered

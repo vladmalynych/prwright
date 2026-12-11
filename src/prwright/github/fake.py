@@ -262,6 +262,9 @@ class FakeGitHub:
     def create_issue(self, title: str, body: str, type_name: str | None) -> Issue:
         return self.seed_issue(title, body, author=self.bot_login, type_name=type_name)
 
+    def update_issue_body(self, n: int, body: str) -> None:
+        self.issues[n] = replace(self._issue(n), body=body)
+
     def close_issue(self, n: int, reason: CloseReason) -> None:
         self.close(n, reason)
 

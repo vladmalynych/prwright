@@ -111,6 +111,16 @@ class MarkReady(_Proposal):
     pr: int
 
 
+class TickCriteria(_Proposal):
+    """Tick proved criteria: brief `AC-n` ids (and the issue criteria they cover) and
+    issue criteria by position (README 5.3, 6.8). Only `[ ]` -> `[x]` may change."""
+
+    kind: Literal["tick_criteria"] = "tick_criteria"
+    issue: int
+    brief_acs: tuple[str, ...] = ()
+    items: tuple[int, ...] = ()
+
+
 class ConvertToDraft(_Proposal):
     kind: Literal["convert_to_draft"] = "convert_to_draft"
     pr: int
@@ -159,6 +169,7 @@ Proposal = Annotated[
     | OpenPr
     | UpdatePr
     | MarkReady
+    | TickCriteria
     | ConvertToDraft
     | MergePr
     | RerunFailedJobs
@@ -181,6 +192,7 @@ KIND_CAPS: dict[str, int | None] = {
     "open_pr": 1,
     "update_pr": 1,
     "mark_ready": 1,
+    "tick_criteria": 1,
     "convert_to_draft": 1,
     "merge_pr": 1,
     "rerun_failed_jobs": 1,
