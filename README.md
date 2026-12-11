@@ -37,10 +37,7 @@ component, the Applier, which re-checks everything the agents produced before it
 
 ## How it works
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/owner-flow-dark.svg">
-  <img alt="Swimlane: the owner files and approves an issue; prwright briefs, splits and advances through slices with an agent build loop; the owner merges or requests a fix for each slice PR; an acceptance check closes the parent." src="docs/images/owner-flow.svg" width="960">
-</picture>
+<img alt="Swimlane: the owner files and approves an issue; prwright briefs, splits and advances through slices with an agent build loop; the owner merges or requests a fix for each slice PR; an acceptance check closes the parent." src="docs/images/owner-flow-dark.svg" width="960">
 
 | Stage | What happens |
 |---|---|
@@ -75,10 +72,7 @@ true` to approve new top-level issues you open without commenting `/ai-implement
 
 ## Security model
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
-  <img alt="Architecture: the work job runs the OpenCode agent with a read-only token and LiteLLM as its only egress; it hands an untrusted artifact to the apply job, where the Applier is the only component that writes to GitHub." src="docs/images/architecture.svg" width="960">
-</picture>
+<img alt="Architecture: the work job runs the OpenCode agent with a read-only token and LiteLLM as its only egress; it hands an untrusted artifact to the apply job, where the Applier is the only component that writes to GitHub." src="docs/images/architecture-dark.svg" width="960">
 
 Security is built into the architecture rather than the prompts. No job combines untrusted
 input, a write credential and an outbound channel.
