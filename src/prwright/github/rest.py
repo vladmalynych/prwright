@@ -356,6 +356,7 @@ def workflow_run_from_json(data: JsonObject) -> WorkflowRun:
         conclusion=data.get("conclusion"),
         attempt=int(data.get("run_attempt") or 1),
         url=data.get("html_url") or "",
+        title=data.get("display_title") or "",
     )
 
 
@@ -466,6 +467,14 @@ class GitHubRestClient:
     def run_in_progress(self, run_id: int) -> bool:
         status = self._api.get_json(self._url(f"actions/runs/{run_id}")).get("status")
         return status in RUN_ACTIVE_STATUSES
+
+    def list_active_runs(self, workflow: str) -> list[WorkflowRun]:
+        """Queued, waiting or running runs of `workflow` (a file name) among its latest 100."""
+        data = self._api.get_json(
+            self._url(f"actions/workflows/{workflow}/runs"), {"per_page": 100}
+        )
+        runs = [workflow_run_from_json(item) for item in data.get("workflow_runs", [])]
+        return [run for run in runs if run.status in RUN_ACTIVE_STATUSES]
 
     def list_open_issues(self) -> list[Issue]:
         """Open issues of the repository, excluding pull requests (used by reconcile)."""

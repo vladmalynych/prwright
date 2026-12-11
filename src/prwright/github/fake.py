@@ -58,6 +58,8 @@ class FakeGitHub:
         self.dispatches: list[tuple[str, dict[str, str]]] = []
         self.reactions: list[tuple[int, Reaction]] = []
         self.workflow_runs: dict[int, WorkflowRun] = {}
+        #: workflow file -> its queued or running runs, for `list_active_runs`.
+        self.active_runs: dict[str, list[WorkflowRun]] = {}
         self.job_logs: dict[int, list[tuple[str, str]]] = {}
         self.merges: list[tuple[int, str, MergeMethod]] = []
         self.deleted_branches: list[str] = []
@@ -207,6 +209,9 @@ class FakeGitHub:
 
     def get_default_branch_sha(self) -> str:
         return self.default_branch_sha
+
+    def list_active_runs(self, workflow: str) -> list[WorkflowRun]:
+        return [r for r in self.active_runs.get(workflow, []) if r.status in RUN_ACTIVE_STATUSES]
 
     def run_in_progress(self, run_id: int) -> bool:
         if run_id not in self.runs:
